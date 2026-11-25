@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import useCan from "../../../hooks/useCan";
-import { QrCode, ShieldCheck, XOctagon, Image as ImageIcon } from "lucide-react";
+import { AuthCtx } from "../../../auth/AuthProvider";
+import { QrCode, ShieldCheck, XOctagon, UserCog, Image as ImageIcon } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -17,7 +18,11 @@ import {
   TIPO_VEHICULO_LABELS,
   MOTIVO_RECHAZO_MIN,
 } from "../../../services/despachoDev/constants";
-import { rechazarBoleta, getSignedUrl } from "../../../services/despachoDev/boletasDev";
+import {
+  rechazarBoleta,
+  cambiarChoferBoleta,
+  getSignedUrl,
+} from "../../../services/despachoDev/boletasDev";
 
 function Dato({ label, value }) {
   return (
@@ -30,7 +35,9 @@ function Dato({ label, value }) {
 
 /**
  * Detalle de una boleta. Muestra el snapshot y, según el estado, permite
- * validar (checklist+firma), rechazar (motivo) o ver el QR. La firma y la foto
+ * validar (checklist+firma), rechazar (motivo), cambiar el chofer (permiso
+ * `boletasCambiarChofer`: anula la boleta y devuelve el despacho a «chofer
+ * pendiente») o ver el QR. La firma y la foto
  * de cédula se leen con signed URLs del bucket privado.
  */
 export default function DetalleBoletaSheet({
@@ -44,7 +51,10 @@ export default function DetalleBoletaSheet({
 }) {
   const toast = useToast();
   const can = useCan();
-  const [motivoOpen, setMotivoOpen] = useState(false);
+  const { user, profile } = useContext(AuthCtx) || {};
+  // Acción en curso que pide motivo: null | "rechazar" | "cambiarChofer".
+  const [accion, setAccion] = useState(null);
+  const motivoOpen = accion !== null;
   const [motivo, setMotivo] = useState("");
   const [saving, setSaving] = useState(false);
   const [firmaUrl, setFirmaUrl] = useState("");
@@ -55,12 +65,14 @@ export default function DetalleBoletaSheet({
   const despacho = snapshot.despacho || {};
   const manual = snapshot.manual || {};
   const esPendiente = boleta?.estado === ESTADOS_BOLETA.PENDIENTE;
+  const puedeCambiarChofer =
+    esPendiente && Boolean(boleta?.despacho_id) && can("boletasCambiarChofer");
 
   useEffect(() => {
     let alive = true;
     setFirmaUrl("");
     setCedulaUrl("");
-    setMotivoOpen(false);
+    setAccion(null);
     setMotivo("");
     if (!open || !boleta) return undefined;
 
@@ -100,10 +112,43 @@ export default function DetalleBoletaSheet({
       await rechazarBoleta({ boletaId: boleta.id, motivo });
       toast.success(`Boleta ${boleta.numero_formateado} rechazada.`);
       setMotivo("");
-      setMotivoOpen(false);
+      setAccion(null);
       onChanged?.();
     } catch (e) {
       toast.error(e?.message || "No se pudo rechazar la boleta.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCambiarChofer() {
+    if (!can("boletasCambiarChofer")) {
+      toast.warning("No tenés permiso: Boletas · Cambiar chofer.");
+      return;
+    }
+    if (motivo.trim().length < MOTIVO_RECHAZO_MIN) {
+      toast.info(`El motivo debe tener al menos ${MOTIVO_RECHAZO_MIN} caracteres.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await cambiarChoferBoleta({
+        boletaId: boleta.id,
+        motivo,
+        actor: {
+          uid: user?.uid || null,
+          email: user?.email || profile?.email || null,
+          nombre: profile?.displayName || profile?.nombre || null,
+        },
+      });
+      toast.success(
+        `Boleta ${boleta.numero_formateado} anulada. El despacho ${r?.referencia || ""} quedó en «chofer pendiente»: asignale el chofer correcto.`
+      );
+      setMotivo("");
+      setAccion(null);
+      onChanged?.();
+    } catch (e) {
+      toast.error(e?.message || "No se pudo cambiar el chofer.");
     } finally {
       setSaving(false);
     }
@@ -175,12 +220,28 @@ export default function DetalleBoletaSheet({
           </div>
         ) : null}
 
+        {accion === "cambiarChofer" ? (
+          <div style={styles.avisoBox}>
+            Se <strong>anulará la boleta {boleta.numero_formateado}</strong> y el despacho
+            volverá a <strong>«chofer pendiente»</strong> sin chofer. Al asignar el chofer
+            correcto se genera una boleta nueva, con otro número.
+          </div>
+        ) : null}
+
         {motivoOpen ? (
-          <Field label="Motivo de rechazo" required hint={`Mínimo ${MOTIVO_RECHAZO_MIN} caracteres.`}>
+          <Field
+            label={accion === "cambiarChofer" ? "Motivo del cambio de chofer" : "Motivo de rechazo"}
+            required
+            hint={`Mínimo ${MOTIVO_RECHAZO_MIN} caracteres.`}
+          >
             <Field.Textarea
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
-              placeholder="Detallá el motivo del rechazo…"
+              placeholder={
+                accion === "cambiarChofer"
+                  ? "Ej.: el chofer cambió, sale con otro chofer…"
+                  : "Detallá el motivo del rechazo…"
+              }
             />
           </Field>
         ) : null}
@@ -200,25 +261,37 @@ export default function DetalleBoletaSheet({
         {esPendiente && !motivoOpen && can("boletasRechazar") ? (
           <SecondaryButton
             icon={XOctagon}
-            onClick={() => setMotivoOpen(true)}
+            onClick={() => setAccion("rechazar")}
             style={{ color: theme.DANGER }}
           >
             Rechazar
           </SecondaryButton>
         ) : null}
 
+        {!motivoOpen && puedeCambiarChofer ? (
+          <SecondaryButton icon={UserCog} onClick={() => setAccion("cambiarChofer")}>
+            Cambiar chofer
+          </SecondaryButton>
+        ) : null}
+
         {esPendiente && motivoOpen ? (
           <>
-            <SecondaryButton onClick={() => setMotivoOpen(false)} disabled={saving}>
+            <SecondaryButton
+              onClick={() => {
+                setAccion(null);
+                setMotivo("");
+              }}
+              disabled={saving}
+            >
               Volver
             </SecondaryButton>
             <PrimaryButton
-              icon={XOctagon}
-              onClick={handleRechazar}
+              icon={accion === "cambiarChofer" ? UserCog : XOctagon}
+              onClick={accion === "cambiarChofer" ? handleCambiarChofer : handleRechazar}
               loading={saving}
               style={{ background: theme.DANGER, borderColor: theme.DANGER }}
             >
-              Confirmar rechazo
+              {accion === "cambiarChofer" ? "Anular y cambiar chofer" : "Confirmar rechazo"}
             </PrimaryButton>
           </>
         ) : null}
@@ -276,6 +349,15 @@ const styles = {
     fontWeight: 900,
     fontSize: theme.FS_SM,
     textDecoration: "none",
+  },
+  avisoBox: {
+    color: theme.TEXT,
+    background: theme.WARN_BG,
+    border: `1px solid ${theme.WARN_BORDER}`,
+    borderRadius: theme.RADIUS_MD,
+    padding: "8px 12px",
+    fontWeight: 700,
+    fontSize: theme.FS_SM,
   },
   motivoBox: {
     color: theme.DANGER,

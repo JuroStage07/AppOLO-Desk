@@ -74,6 +74,22 @@ export async function rechazarBoleta({ boletaId, motivo }) {
   return data;
 }
 
+/**
+ * Cambiar chofer: anula una boleta pendiente (de despacho) y devuelve el
+ * despacho a «chofer pendiente» sin chofer. Al asignar el chofer correcto se
+ * genera una boleta nueva. `actor` (nombre/email) queda en la actividad.
+ */
+export async function cambiarChoferBoleta({ boletaId, motivo, actor }) {
+  if (!boletaId) throw new Error("Falta el identificador de la boleta.");
+  const { data, error } = await client().rpc("dd_boleta_cambiar_chofer", {
+    p_boleta_id: boletaId,
+    p_motivo: String(motivo || "").trim(),
+    p_actor: actor || {},
+  });
+  if (error) throw error;
+  return data;
+}
+
 /** Obtiene una boleta por id. RLS la limita al scope del JWT. */
 export async function obtenerBoleta(boletaId) {
   if (!boletaId) return null;
