@@ -59,7 +59,61 @@ service cloud.firestore {
           'horasExtra',
           'gestionUsuarios',
           'zoneFranca',
-          'zonaFranca'
+          'zonaFranca',
+          'otsVer',
+          'otsCrear',
+          'otsGestionar',
+          'otsFinalizar',
+          'otsEliminar',
+          'otsProgramado',
+          'despachoCrear',
+          'despachoEditar',
+          'despachoFotos',
+          'despachoChofer',
+          'despachoFinalizar',
+          'despachoReabrir',
+          'despachoEliminar',
+          'despachoMrpReintentar',
+          'despachoCargaRealtime',
+          'despachoReporte',
+          'despachoExportar',
+          'recepcionAperturaCrear',
+          'recepcionDescarga',
+          'recepcionDescargaDesk',
+          'recepcionRecepcion',
+          'recepcionEliminar',
+          'recepcionExportar',
+          'cofersaLotes',
+          'cofersaFotos',
+          'cofersaConsolidar',
+          'segAperturaCrear',
+          'segAperturaGestionar',
+          'segAperturaRechazar',
+          'segAperturaEliminar',
+          'segMarcas',
+          'segTerceros',
+          'segGafetes',
+          'segVisadosCrear',
+          'segVisadosFirmar',
+          'segVisadosPdf',
+          'segExportar',
+          'segEquiposChecklist',
+          'equiposCrear',
+          'equiposEditar',
+          'equiposQr',
+          'boletasRechazar',
+          'boletasCambiarChofer',
+          'mantPreventivoVer',
+          'mantPlanesGestionar',
+          'mantChecklistEjecutar',
+          'pesajeRegistrar',
+          'mrpInsumosMovimientos',
+          'mrpCatalogos',
+          'mrpExportar',
+          'heAprobar',
+          'heUsuarios',
+          'heExportar',
+          'mrpMovil'
         ])
         && (!('despacho' in permisos) || permisos.despacho is bool)
         && (!('saludOcupacional' in permisos) || permisos.saludOcupacional is bool)
@@ -81,7 +135,13 @@ service cloud.firestore {
         && (!('horasExtra' in permisos) || permisos.horasExtra is bool)
         && (!('gestionUsuarios' in permisos) || permisos.gestionUsuarios is bool)
         && (!('zoneFranca' in permisos) || permisos.zoneFranca is bool)
-        && (!('zonaFranca' in permisos) || permisos.zonaFranca is bool);
+        && (!('zonaFranca' in permisos) || permisos.zonaFranca is bool)
+        && (!('otsVer' in permisos) || permisos.otsVer is bool)
+        && (!('otsCrear' in permisos) || permisos.otsCrear is bool)
+        && (!('otsGestionar' in permisos) || permisos.otsGestionar is bool)
+        && (!('otsFinalizar' in permisos) || permisos.otsFinalizar is bool)
+        && (!('otsEliminar' in permisos) || permisos.otsEliminar is bool)
+        && (!('otsProgramado' in permisos) || permisos.otsProgramado is bool);
     }
 
     function sameTenantCompanyData(data) {
@@ -181,6 +241,31 @@ function canMantenimientoOT() {
         isAdminRequester() ||
         hasPerm('mantenimiento')
       );
+    }
+
+    // ── Permisos por acción de OTs (matriz de Desk, src/config/otAccess.js) ──
+    // `mantenimiento` (acceso total) y admin/dev siguen pudiendo TODO.
+    // Cualquier acción implica poder ver.
+    function canOtGestionar() {
+      return canMantenimientoOT() || hasPerm('otsGestionar');
+    }
+    function canOtFinalizar() {
+      return canMantenimientoOT() || hasPerm('otsFinalizar');
+    }
+    function canOtEliminar() {
+      return canMantenimientoOT() || hasPerm('otsEliminar');
+    }
+    function canOtProgramado() {
+      return canMantenimientoOT() || hasPerm('otsProgramado');
+    }
+    function canOtVer() {
+      return canMantenimientoOT()
+        || hasPerm('otsVer')
+        || hasPerm('otsCrear')
+        || hasPerm('otsGestionar')
+        || hasPerm('otsFinalizar')
+        || hasPerm('otsEliminar')
+        || hasPerm('otsProgramado');
     }
 
     function validOTState(s) {
@@ -302,9 +387,9 @@ function solicitudOtCreateTenantCompanyOk() {
     // =========================
     match /subtaskList/{subtaskId} {
 
-      allow get, list: if canMantenimientoOT();
+      allow get, list: if canOtVer();
 
-      allow create: if canMantenimientoOT()
+      allow create: if (canOtGestionar() || canOtProgramado())
         && request.resource.data.keys().hasOnly([
           'name',
           'nameLower',
@@ -324,7 +409,7 @@ function solicitudOtCreateTenantCompanyOk() {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdByName is string;
 
-      allow update: if canMantenimientoOT()
+      allow update: if (canOtGestionar() || canOtProgramado())
         && request.resource.data.diff(resource.data).changedKeys().hasOnly([
           'name',
           'nameLower',
@@ -354,7 +439,7 @@ function solicitudOtCreateTenantCompanyOk() {
           request.resource.data.updatedAt is timestamp
         );
 
-      allow delete: if canMantenimientoOT();
+      allow delete: if (canOtGestionar() || canOtProgramado());
     }
     
     // =========================
@@ -446,7 +531,7 @@ match /{path=**}/fotos/{fotoId} {
 }
     
     match /{path=**}/subtareas/{subtareaId} {
-      allow read: if canMantenimientoOT();
+      allow read: if canOtVer();
     }
 
     match /{path=**}/approved/{dayKey} {
@@ -969,6 +1054,24 @@ match /{path=**}/fotos/{fotoId} {
     }
 
     // =========================
+    // Roles de permisos (matriz permisos × roles de Desk)
+    // El efectivo se materializa en profiles.permisos con la Cloud Function
+    // permRolesProfileSync / permRolesRoleSync. Solo un dev los edita.
+    // =========================
+    match /permission_roles/{roleId} {
+      allow read: if authed();
+      allow create, update: if authed()
+        && userExists(request.auth.uid)
+        && requesterProfile().role == 'dev'
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.trim().size() > 0
+        && request.resource.data.permisos is map;
+      allow delete: if authed()
+        && userExists(request.auth.uid)
+        && requesterProfile().role == 'dev';
+    }
+
+    // =========================
     // Profiles
     // =========================
 match /profiles/{uid} {
@@ -988,8 +1091,9 @@ allow get: if authed() && request.auth.uid == uid;
 
 allow get: if authed()
   && request.auth.uid != uid
-  && (isAdminDev() || canMantenimientoOT());
-allow list: if isAdminDev() || canMantenimientoOT();
+  && (isAdminDev() || canMantenimientoOT() || canOtGestionar() || canOtProgramado());
+// Asignar responsables de OTs necesita listar perfiles (catálogo de técnicos).
+allow list: if isAdminDev() || canMantenimientoOT() || canOtGestionar() || canOtProgramado();
 
   allow create: if (
     (isSelfLocal()
@@ -1324,7 +1428,15 @@ match /solicitudesOT/{solicitudId} {
     return canMantenimientoOT();
   }
 
-  allow get, list: if canSolicitudesOT();
+  // Finalizar sin «gestionar»: solo cerrar una OT (estado → Finalizada + tiempo/nota).
+  function isOnlyFinalizeUpdate() {
+    return request.resource.data.diff(resource.data).changedKeys().hasOnly([
+        'OTState', 'updatedAt', 'tiempoRespuesta', 'notas'
+      ])
+      && request.resource.data.OTState == 'Finalizada';
+  }
+
+  allow get, list: if canOtVer();
 
   allow create: if authed() &&
      request.resource.data.keys().hasOnly([
@@ -1403,7 +1515,7 @@ match /solicitudesOT/{solicitudId} {
     && request.resource.data.descripcionOT.trim().size() > 0
     && solicitudOtCreateTenantCompanyOk();
 
-  allow update: if canSolicitudesOT()
+  allow update: if (canOtGestionar() || canOtProgramado() || (canOtFinalizar() && isOnlyFinalizeUpdate()))
     && request.resource.data.diff(resource.data).changedKeys().hasOnly([
       'OTState',
       'updatedAt',
@@ -1464,13 +1576,13 @@ match /solicitudesOT/{solicitudId} {
       )
     );
 
-  allow delete: if canSolicitudesOT();
+  allow delete: if canOtEliminar();
 
   match /subtareas/{subtareaId} {
 
-    allow get, list: if canSolicitudesOT();
+    allow get, list: if canOtVer();
 
-    allow create: if canSolicitudesOT()
+    allow create: if (canOtGestionar() || canOtProgramado())
       && request.resource.data.keys().hasOnly([
         'title',
         'description',
@@ -1489,7 +1601,7 @@ match /solicitudesOT/{solicitudId} {
       && request.resource.data.createdBy == request.auth.uid
       && request.resource.data.createdByName is string;
 
-    allow update: if canSolicitudesOT()
+    allow update: if (canOtGestionar() || canOtProgramado())
       && request.resource.data.diff(resource.data).changedKeys().hasOnly([
         'title',
         'description',
@@ -1530,7 +1642,7 @@ match /solicitudesOT/{solicitudId} {
         request.resource.data.chronoWorkStartedAt is timestamp
       );
 
-    allow delete: if canSolicitudesOT();
+    allow delete: if (canOtGestionar() || canOtProgramado());
   }
 }
 
@@ -1578,13 +1690,20 @@ match /usuariosTerceros/{terceroId} {
     return authed() && (isAdminRequester() || hasPerm('saludOcupacional'));
   }
 
+  // Validar ingreso (Servicios Generales / Seguridad): solo lectura para
+  // consultar al tercero por cédula al escanear su QR o digitar el código.
+  function canValidarIngreso() {
+    return authed() && hasPerm('serviciosGenerales');
+  }
+
   function isOnlyMovimientoUpdate() {
     return request.resource.data.diff(resource.data).changedKeys().hasOnly([
       'entrada','entradaAt','salidaAt','updatedAt'
     ]);
   }
 
-  allow get, list: if canSaludOcupacional() && sameTenantScopeData(resource.data);
+  allow get, list: if (canSaludOcupacional() || canValidarIngreso())
+    && sameTenantScopeData(resource.data);
 
   allow create: if canSaludOcupacional()
     && request.resource.data.keys().hasOnly([
@@ -2434,6 +2553,24 @@ match /controlTerceros/{eventId} {
         && request.resource.data.updatedAt is string
         && (request.resource.data.updatedBy == null
             || request.resource.data.updatedBy == request.auth.uid);
+
+      allow delete: if isAdminRequester();
+    }
+
+    // =========================
+    // ✅ Gerentes del módulo horas extra (overtimeConfig/managers)
+    // Personas (no grupos Bit2) que confirman las horas extra; se ofrecen en la
+    // relación Coordinador → Gerente. Solo admin/dev los administran.
+    // =========================
+    match /overtimeConfig/managers {
+      allow get: if authed();
+
+      allow create, update: if isAdminRequester()
+        && request.resource.data.keys().hasOnly(['managers', 'updatedAt', 'updatedBy'])
+        && request.resource.data.managers is list
+        && request.resource.data.managers.size() <= 200
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedBy == request.auth.uid;
 
       allow delete: if isAdminRequester();
     }

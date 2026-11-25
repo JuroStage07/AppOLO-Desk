@@ -162,6 +162,35 @@ export const PERMISSION_CATALOG = [
     ],
   },
   {
+    // Preventivo (Supabase): las mismas reglas las aplica la base con
+    // mant_puede_ver / mant_puede_gestionar / mant_puede_ejecutar
+    // (supabase/migrations/20261125_mant_preventivo.sql). Mantener en espejo.
+    key: "mantPreventivo",
+    label: "Mantenimiento preventivo",
+    group: "Mantenimiento",
+    fullKey: null,
+    actions: [
+      {
+        key: "mantPreventivoVer",
+        label: "Ver zonas, planes, calendario y checklists",
+        apps: AMBAS,
+        impliedBy: ["mantenimiento", "mantPlanesGestionar", "mantChecklistEjecutar"],
+      },
+      {
+        key: "mantPlanesGestionar",
+        label: "Gestionar zonas, planes y responsables",
+        apps: DESK,
+        impliedBy: [],
+      },
+      {
+        key: "mantChecklistEjecutar",
+        label: "Llenar cualquier checklist (no solo los asignados)",
+        apps: AMBAS,
+        impliedBy: ["mantenimiento"],
+      },
+    ],
+  },
+  {
     key: "equipos",
     label: "Equipos",
     group: "Mantenimiento",
@@ -184,6 +213,16 @@ export const PERMISSION_CATALOG = [
       { key: "boletasSalida", label: "Generar / consultar boletas", apps: AMBAS, impliedBy: [] },
       { key: "boletasValidar", label: "Validar boleta (firma)", apps: AMBAS, impliedBy: [] },
       { key: "boletasRechazar", label: "Rechazar boleta", apps: AMBAS, impliedBy: ["boletasSalida", "boletasValidar"] },
+      // Delicado: anula la boleta pendiente y devuelve el despacho a «chofer
+      // pendiente». Solo dev por rol; al resto solo si se le concede explícito.
+      {
+        key: "boletasCambiarChofer",
+        label: "Cambiar chofer (anula la boleta)",
+        apps: DESK,
+        impliedBy: [],
+        roles: ["dev"],
+        desc: "Anula una boleta pendiente y devuelve su despacho a «chofer pendiente» para asignar otro chofer.",
+      },
     ],
   },
   {
