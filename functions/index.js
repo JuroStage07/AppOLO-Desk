@@ -1522,3 +1522,154 @@ exports.sroSyncBarrido = onSchedule(
     console.log(`sroSyncBarrido: ${acciones.length} descargas, ${n("actualizada")} actualizadas, ${n("error")} con error, ${n("al_dia")} al día.`);
   }
 );
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Perfiles en Supabase (ver perfilSupabaseCore.js).
+// Copia rol, permisos, estado y scope de profiles/{uid} a app_perfiles para que
+// el JWT de Supabase y las políticas RLS (app_puede) usen los datos de hoy.
+// Firestore sigue siendo la fuente; app_perfiles es su espejo.
+// ─────────────────────────────────────────────────────────────────────────────
+const { camposDesdePerfil, cambioRelevante } = require("./perfilSupabaseCore");
+
+/** PATCH de app_perfiles por firebase_uid con la service role. Devuelve filas tocadas. */
+async function patchAppPerfil(firebaseUid, campos) {
+  const url = safe(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const key = safe(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!url || !key) throw new Error("Falta SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Functions.");
+
+  const res = await fetch(`${url}/rest/v1/app_perfiles?firebase_uid=eq.${encodeURIComponent(firebaseUid)}`, {
+    method: "PATCH",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal,count=exact",
+    },
+    body: JSON.stringify(campos),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`app_perfiles ${firebaseUid}: HTTP ${res.status} ${text.slice(0, 200)}`);
+  }
+  // content-range: "*/1" con count=exact
+  const total = Number(String(res.headers.get("content-range") || "").split("/")[1]);
+  return Number.isFinite(total) ? total : null;
+}
+
+/** Cada cambio de un perfil (incluida la matriz de permisos) se refleja en Supabase. */
+exports.perfilSupabaseSync = onDocumentWritten(
+  { document: "profiles/{uid}", region: "us-central1" },
+  async (event) => {
+    const before = event.data?.before?.exists ? event.data.before.data() : null;
+    const after = event.data?.after?.exists ? event.data.after.data() : null;
+    if (!cambioRelevante(before, after)) return;
+
+    const uid = event.params.uid;
+    const { campos, avisos } = camposDesdePerfil(after);
+    avisos.forEach((a) => console.warn(`perfilSupabaseSync ${uid}: ${a}`));
+    const n = await patchAppPerfil(uid, campos);
+    // 0 filas = todavía no entró a Supabase; asegurarSesionSupabase la crea.
+    if (n) console.log(`perfilSupabaseSync: ${uid} actualizado en app_perfiles.`);
+  }
+);
+
+/**
+ * Callable (solo dev): copia TODOS los perfiles a app_perfiles. Para la puesta
+ * al día inicial o si el trigger estuvo caído. data: { dryRun?: boolean }
+ */
+exports.perfilesSupabaseBackfill = onCall(
+  { region: "us-central1", timeoutSeconds: 540 },
+  async (req) => {
+    if (!req.auth) throw new HttpsError("unauthenticated", "Debes estar autenticado.");
+    const db = getFirestore();
+    const profile = await getProfileOrThrow(db, req.auth.uid);
+    if (safe(profile.role) !== "dev") {
+      throw new HttpsError("permission-denied", "Solo un usuario dev puede ejecutar esto.");
+    }
+    const dryRun = req.data?.dryRun === true;
+
+    const snap = await db.collection("profiles").get();
+    let actualizados = 0;
+    let sinFila = 0;
+    const errores = [];
+    for (const doc of snap.docs) {
+      const { campos } = camposDesdePerfil(doc.data());
+      if (dryRun) continue;
+      try {
+        const n = await patchAppPerfil(doc.id, campos);
+        if (n) actualizados += 1;
+        else sinFila += 1;
+      } catch (e) {
+        errores.push(`${doc.id}: ${e.message}`);
+      }
+    }
+    console.log(`perfilesSupabaseBackfill: ${actualizados} actualizados, ${sinFila} sin fila, ${errores.length} errores.`);
+    return { ok: errores.length === 0, perfiles: snap.size, actualizados, sinFila, errores: errores.slice(0, 20), dryRun };
+  }
+);
+
+// Equipos → mant_equipos (espejo para los planes preventivos de equipos).
+const { filaEquipo } = require("./perfilSupabaseCore");
+
+async function upsertMantEquipos(filas) {
+  if (!filas.length) return;
+  const url = safe(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const key = safe(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!url || !key) throw new Error("Falta SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Functions.");
+  const res = await fetch(`${url}/rest/v1/mant_equipos?on_conflict=id`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=minimal",
+    },
+    body: JSON.stringify(filas),
+  });
+  if (!res.ok) throw new Error(`mant_equipos: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+}
+
+/** Cada alta/cambio de un equipo se copia a Supabase. Un equipo borrado queda inactivo. */
+exports.equipoSupabaseSync = onDocumentWritten(
+  { document: "equipos/{id}", region: "us-central1" },
+  async (event) => {
+    const id = event.params.id;
+    const after = event.data?.after?.exists ? event.data.after.data() : null;
+    const before = event.data?.before?.exists ? event.data.before.data() : null;
+    if (!after) {
+      const fila = filaEquipo(id, before);
+      if (fila) await upsertMantEquipos([{ ...fila, activo: false }]);
+      return;
+    }
+    const fila = filaEquipo(id, after);
+    const antes = filaEquipo(id, before);
+    // El checklist diario reescribe el equipo dos veces al día: solo se copia si
+    // cambió algo de lo que guarda Supabase.
+    if (antes && fila && JSON.stringify({ ...antes, sincronizado_at: 0 }) === JSON.stringify({ ...fila, sincronizado_at: 0 })) return;
+    if (fila) await upsertMantEquipos([fila]);
+    else console.warn(`equipoSupabaseSync: equipo ${id} sin tenant/company/bodega; no se copia.`);
+  }
+);
+
+/** Callable (solo dev): copia todos los equipos a mant_equipos. */
+exports.equiposSupabaseBackfill = onCall(
+  { region: "us-central1", timeoutSeconds: 300 },
+  async (req) => {
+    if (!req.auth) throw new HttpsError("unauthenticated", "Debes estar autenticado.");
+    const db = getFirestore();
+    const profile = await getProfileOrThrow(db, req.auth.uid);
+    if (safe(profile.role) !== "dev") {
+      throw new HttpsError("permission-denied", "Solo un usuario dev puede ejecutar esto.");
+    }
+    const snap = await db.collection("equipos").get();
+    const filas = [];
+    const sinScope = [];
+    for (const doc of snap.docs) {
+      const f = filaEquipo(doc.id, doc.data());
+      if (f) filas.push(f);
+      else sinScope.push(doc.id);
+    }
+    for (let i = 0; i < filas.length; i += 200) await upsertMantEquipos(filas.slice(i, i + 200));
+    return { ok: true, equipos: snap.size, copiados: filas.length, sinScope };
+  }
+);

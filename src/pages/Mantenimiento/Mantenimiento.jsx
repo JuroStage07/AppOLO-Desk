@@ -1,7 +1,7 @@
 // pages/Mantenimiento.jsx
 import React, { useContext, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ClipboardList, Lock, Settings, Wrench } from "lucide-react";
+import { ArrowLeft, CalendarClock, ClipboardList, Lock, Settings, Wrench } from "lucide-react";
 import { AuthCtx } from "../../auth/AuthProvider";
 import { canAccessByRoleOrPermission } from "../../config/permissions";
 import {
@@ -20,6 +20,7 @@ import {
 } from "../../components/ui";
 import usePinnedModules from "../../hooks/usePinnedModules";
 import useOtAccess from "../../hooks/useOtAccess";
+import useCan from "../../hooks/useCan";
 import { OT_ANY_PERMS } from "../../config/otAccess";
 
 export default function Mantenimiento() {
@@ -28,10 +29,11 @@ export default function Mantenimiento() {
   const { isPinned, togglePin } = usePinnedModules("mantenimiento");
   const toast = useToast();
   const ot = useOtAccess();
-  const canAccess = canAccessByRoleOrPermission(
-    { role, permisos, profile },
-    { anyPerms: OT_ANY_PERMS }
-  );
+  const can = useCan();
+  const verPreventivo = can("mantPreventivoVer");
+  const canAccess =
+    verPreventivo ||
+    canAccessByRoleOrPermission({ role, permisos, profile }, { anyPerms: OT_ANY_PERMS });
 
   useEffect(() => {
     if (loading) return;
@@ -45,6 +47,14 @@ export default function Mantenimiento() {
 
   const modules = useMemo(
     () => [
+      {
+        key: "preventivo",
+        title: "Mantenimiento preventivo",
+        desc: "Planes por zona o equipo, avisos y checklists con OTs automáticas.",
+        path: "/mantenimiento/preventivo",
+        icon: CalendarClock,
+        tag: "Preventivo",
+      },
       {
         key: "equipos",
         title: "Panel de equipos",
@@ -61,8 +71,10 @@ export default function Mantenimiento() {
         icon: ClipboardList,
         tag: "OT",
       },
-    ].filter((m) => (m.key === "equipos" ? ot.full : ot.ver)),
-    [ot.full, ot.ver]
+    ].filter((m) =>
+      m.key === "preventivo" ? verPreventivo : m.key === "equipos" ? ot.full : ot.ver
+    ),
+    [ot.full, ot.ver, verPreventivo]
   );
 
   if (!canAccess) return null;

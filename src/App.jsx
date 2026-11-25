@@ -48,6 +48,7 @@ import ScheduledMaintenancePage from "./pages/Mantenimiento/OTs/ScheduledMainten
 import OTsFinalizadasPage from "./pages/Mantenimiento/OTs/OTsFinalizadasPage";
 import OTsDashboardPage from "./pages/Mantenimiento/OTs/OTsDashboardPage";
 import OTsSolDetallePage from "./pages/Mantenimiento/OTs/OTsSolDetallePage";
+import PreventivoPage from "./pages/Mantenimiento/Preventivo/PreventivoPage";
 
 //Recepcion
 import Recepcion from "./pages/Recepcion/Recepcion";
@@ -621,6 +622,15 @@ export default function App() {
             element={
               <PrivateRoute>
                 <Mantenimiento />
+              </PrivateRoute>
+            }
+          />
+
+          <Route
+            path="/mantenimiento/preventivo"
+            element={
+              <PrivateRoute>
+                <PreventivoPage />
               </PrivateRoute>
             }
           />
