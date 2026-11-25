@@ -84,7 +84,7 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onC
 
         {abierta && acceso.gestionar ? (
           <>
-            <Field label="Responsables" hint="Ctrl/Cmd + clic para elegir varios. Reciben un aviso.">
+            <Field label="Responsables" hint="Podés elegir varios (en computadora: Ctrl + clic). Reciben un aviso.">
               <Field.Select multiple value={responsables} style={{ minHeight: 120 }}
                 onChange={(e) => setResponsables([...e.target.selectedOptions].map((o) => o.value))}>
                 {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}

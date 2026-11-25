@@ -110,7 +110,7 @@ export const obtenerEjecucion = (id) =>
   run(
     db()
       .from("mant_ejecuciones")
-      .select("*, items:mant_ejecucion_items(*, ot:mant_ots(id, numero_formateado, estado))")
+      .select("*, items:mant_ejecucion_items(*, ot:mant_ots!mant_ejecucion_items_ot_id_fkey(id, numero_formateado, estado))")
       .eq("id", id)
       .maybeSingle()
   );
