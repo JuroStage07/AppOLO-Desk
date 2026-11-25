@@ -4,7 +4,7 @@ import { Sheet, Field, PrimaryButton, SecondaryButton, useToast, theme } from ".
 import { guardarZona } from "../../../services/mantenimiento/preventivoApi";
 
 /** Crear / editar una zona de infraestructura (ej.: "Zona 1 · Mezzanine"). */
-export default function ZonaSheet({ open, zona, usuarios, onClose, onSaved }) {
+export default function ZonaSheet({ open, zona, usuarios, puedeBorrar = false, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState({ nombre: "", descripcion: "", encargadoId: "", activo: true });
   const [guardando, setGuardando] = useState(false);
@@ -50,7 +50,7 @@ export default function ZonaSheet({ open, zona, usuarios, onClose, onSaved }) {
             {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
           </Field.Select>
         </Field>
-        {zona ? (
+        {zona && (puedeBorrar || !zona.activo) ? (
           <label style={styles.check}>
             <input type="checkbox" checked={f.activo} onChange={(e) => setF({ ...f, activo: e.target.checked })} /> Zona activa
           </label>

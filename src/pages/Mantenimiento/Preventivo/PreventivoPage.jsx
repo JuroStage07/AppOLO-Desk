@@ -51,7 +51,11 @@ export default function PreventivoPage() {
     useSupabaseAuth();
   const [params, setParams] = useSearchParams();
 
-  const { role } = useContext(AuthCtx) || {};
+  const { role, permisos } = useContext(AuthCtx) || {};
+  // "Borrar" (anular OTs, desactivar zonas/planes, quitar líneas): solo dev o
+  // el permiso explícito otsEliminar. Mismo criterio que mant_puede_borrar().
+  const puedeBorrar = role === "dev" || permisos?.otsEliminar === true;
+  const accesoOt = useMemo(() => ({ ...ot, eliminar: puedeBorrar }), [ot, puedeBorrar]);
   const [sincronizando, setSincronizando] = useState(false);
   const puedeGestionar = can("mantPlanesGestionar");
   const puedeEjecutar = can("mantChecklistEjecutar");
@@ -480,11 +484,11 @@ export default function PreventivoPage() {
         puedeOmitir={puedeGestionar}
         onClose={() => setChecklist(null)} onChanged={cargar} onAbrirOt={(id) => abrirOt(id)} />
       <PlanSheet open={plan !== undefined} plan={plan} tipoNuevo={tipoNuevo}
-        zonas={data.zonas} equipos={data.equipos} usuarios={data.usuarios}
+        zonas={data.zonas} equipos={data.equipos} usuarios={data.usuarios} puedeBorrar={puedeBorrar}
         onClose={() => setPlan(undefined)} onSaved={() => { setPlan(undefined); cargar(); }} />
-      <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios}
+      <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios} puedeBorrar={puedeBorrar}
         onClose={() => setZona(undefined)} onSaved={() => { setZona(undefined); cargar(); }} />
-      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} todos={data.todos} acceso={ot} miId={miId} scope={scope}
+      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} todos={data.todos} acceso={accesoOt} miId={miId} scope={scope}
         finalizar={otFinalizar}
         onClose={() => setOtSel(null)} onChanged={() => { setOtSel(null); cargar(); }}
         onAbrirChecklist={abrirChecklist} />

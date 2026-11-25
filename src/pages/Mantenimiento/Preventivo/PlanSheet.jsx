@@ -73,7 +73,7 @@ function desdePlan(p) {
  * cuántos días de aviso y a quién le toca. Los cambios de líneas aplican desde
  * el próximo checklist.
  */
-export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", zonas, equipos, usuarios, onClose, onSaved }) {
+export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", zonas, equipos, usuarios, puedeBorrar = false, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => vacio(tipoNuevo));
   const [nuevaLinea, setNuevaLinea] = useState("");
@@ -210,8 +210,11 @@ export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", z
               <Field.Input value={it.descripcion}
                 onChange={(e) => set("items", f.items.map((x, j) => (j === i ? { ...x, descripcion: e.target.value } : x)))} />
               <GhostButton size="sm" icon={ArrowUp} aria-label="Subir" onClick={() => moverArriba(i)} />
-              <GhostButton size="sm" icon={Trash2} aria-label="Quitar"
-                onClick={() => set("items", f.items.filter((_, j) => j !== i))} />
+              {/* Quitar una línea ya guardada es "borrar": solo dev / otsEliminar. Las nuevas sí se quitan. */}
+              {puedeBorrar || !it.id ? (
+                <GhostButton size="sm" icon={Trash2} aria-label="Quitar"
+                  onClick={() => set("items", f.items.filter((_, j) => j !== i))} />
+              ) : <span />}
             </div>
           ))}
           <div style={styles.linea}>
@@ -227,7 +230,7 @@ export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", z
           <input type="checkbox" checked={f.exigeFoto} onChange={(e) => set("exigeFoto", e.target.checked)} /> Exigir foto
           en cada línea revisada (se guarda 30 días)
         </label>
-        {f.id ? (
+        {f.id && (puedeBorrar || !f.activo) ? (
           <label style={styles.check}>
             <input type="checkbox" checked={f.activo} onChange={(e) => set("activo", e.target.checked)} /> Plan activo
             (si lo desactivás deja de generar checklists)

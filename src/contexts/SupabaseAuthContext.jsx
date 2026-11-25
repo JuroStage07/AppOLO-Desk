@@ -112,6 +112,7 @@ export default function SupabaseAuthProvider({ children }) {
   const authFirebase = useContext(AuthCtx);
   const firebaseUid = authFirebase?.user?.uid || null;
   const firebaseCargando = Boolean(authFirebase?.loading);
+  const firebaseEmail = String(authFirebase?.user?.email || "").trim().toLowerCase();
   // Un solo intento por usuario de Firebase: si falla no se reintenta en bucle
   // con cada render; se vuelve a probar al cambiar de usuario o recargar.
   const autoIntentadoPara = useRef(null);
@@ -251,10 +252,19 @@ export default function SupabaseAuthProvider({ children }) {
       signUpConScope,
       signOut,
       // true si la sesión de Supabase es la del propio usuario de Firebase.
-      sesionPropia: Boolean(firebaseUid && uidDeLaSesion === firebaseUid),
+      // Propia si la creó el puente para este uid, o si es la cuenta con el
+      // mismo correo (cuentas creadas antes con el login manual no traen
+      // firebase_uid en la metadata).
+      sesionPropia: Boolean(
+        firebaseUid &&
+          (uidDeLaSesion === firebaseUid ||
+            (!uidDeLaSesion &&
+              firebaseEmail &&
+              String(session?.user?.email || "").toLowerCase() === firebaseEmail))
+      ),
       usarMiUsuario,
     };
-  }, [session, scope, sessionReady, loading, lastError, signIn, signUpConScope, signOut, firebaseUid, uidDeLaSesion, usarMiUsuario]);
+  }, [session, scope, sessionReady, loading, lastError, signIn, signUpConScope, signOut, firebaseUid, firebaseEmail, uidDeLaSesion, usarMiUsuario]);
 
   return <SupabaseAuthCtx.Provider value={value}>{children}</SupabaseAuthCtx.Provider>;
 }
