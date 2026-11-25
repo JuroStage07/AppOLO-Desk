@@ -484,7 +484,7 @@ export default function PreventivoPage() {
         onClose={() => setPlan(undefined)} onSaved={() => { setPlan(undefined); cargar(); }} />
       <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios}
         onClose={() => setZona(undefined)} onSaved={() => { setZona(undefined); cargar(); }} />
-      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} acceso={ot} miId={miId} scope={scope}
+      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} todos={data.todos} acceso={ot} miId={miId} scope={scope}
         finalizar={otFinalizar}
         onClose={() => setOtSel(null)} onChanged={() => { setOtSel(null); cargar(); }}
         onAbrirChecklist={abrirChecklist} />

@@ -10,7 +10,7 @@ import {
   ZAxis,
 } from "recharts";
 import { AlertTriangle, BarChart3 } from "lucide-react";
-import { Chip, ChipsRow, EmptyState, ErrorState, Skeleton, TableScroll, theme } from "../../../components/ui";
+import { Chip, ChipsRow, EmptyState, ErrorState, Skeleton, theme } from "../../../components/ui";
 import { analisis } from "../../../services/mantenimiento/preventivoApi";
 
 // Paleta categórica de referencia (orden fijo, validada para daltonismo).
@@ -200,40 +200,29 @@ export default function AnalisisPanel() {
               Promedio por tarea: {mesNombre(datos.actual)} vs {mesNombre(datos.anterior)}
             </div>
             <div style={styles.sub}>Arriba las que más empeoraron. Una subida de más de 25% se marca para revisar.</div>
-            <TableScroll>
-              <table style={styles.tabla}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>Tarea</th>
-                    <th style={styles.thNum}>{mesNombre(datos.anterior)}</th>
-                    <th style={styles.thNum}>{mesNombre(datos.actual)}</th>
-                    <th style={styles.thNum}>Cambio</th>
-                    <th style={styles.thNum}>Registros</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {datos.comparacion.map((c) => {
-                    const alerta = c.delta != null && c.delta > 25;
-                    return (
-                      <tr key={c.tarea}>
-                        <td style={styles.td}>{c.tarea}</td>
-                        <td style={styles.tdNum}>{fmtDur(c.anterior)}</td>
-                        <td style={styles.tdNum}>{fmtDur(c.actual)}</td>
-                        <td style={{ ...styles.tdNum, fontWeight: 900 }}>
-                          {c.delta == null ? "—" : (
-                            <>
-                              {alerta ? <AlertTriangle size={13} style={{ verticalAlign: -2, marginRight: 4 }} aria-label="Revisar" /> : null}
-                              {c.delta > 0 ? "+" : ""}{Math.round(c.delta)}%
-                            </>
-                          )}
-                        </td>
-                        <td style={styles.tdNum}>{c.total}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </TableScroll>
+            <div style={styles.filas}>
+              {datos.comparacion.map((c) => {
+                const alerta = c.delta != null && c.delta > 25;
+                return (
+                  <div key={c.tarea} style={{ ...styles.fila, ...(alerta ? styles.filaAlerta : {}) }}>
+                    <div style={styles.filaTop}>
+                      <span style={styles.filaTarea}>{c.tarea}</span>
+                      <span style={styles.filaDelta}>
+                        {c.delta == null ? "—" : (
+                          <>
+                            {alerta ? <AlertTriangle size={14} style={{ verticalAlign: -2, marginRight: 4 }} aria-label="Revisar" /> : null}
+                            {c.delta > 0 ? "+" : ""}{Math.round(c.delta)}%
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <div style={styles.sub}>
+                      {mesNombre(datos.anterior)}: {fmtDur(c.anterior)} → {mesNombre(datos.actual)}: {fmtDur(c.actual)} · {c.total} registro(s)
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </section>
 
           <section style={styles.card}>
@@ -286,10 +275,11 @@ const styles = {
   leyenda: { display: "flex", gap: 12, flexWrap: "wrap" },
   leyItem: { display: "inline-flex", alignItems: "center", gap: 6, color: theme.TEXT, fontWeight: 700, fontSize: theme.FS_SM },
   punto: { width: 10, height: 10, borderRadius: 999, display: "inline-block" },
-  tabla: { width: "100%", borderCollapse: "collapse", fontSize: theme.FS_SM },
-  th: { textAlign: "left", padding: "8px 6px", color: theme.SLATE, fontWeight: 900, borderBottom: `1px solid ${theme.BORDER}` },
-  thNum: { textAlign: "right", padding: "8px 6px", color: theme.SLATE, fontWeight: 900, borderBottom: `1px solid ${theme.BORDER}`, whiteSpace: "nowrap" },
-  td: { padding: "8px 6px", color: theme.TEXT, fontWeight: 700, borderBottom: `1px solid ${theme.BORDER_SOFT}` },
-  tdNum: { padding: "8px 6px", color: theme.TEXT, textAlign: "right", fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${theme.BORDER_SOFT}`, whiteSpace: "nowrap" },
+  filas: { display: "grid", gap: 6 },
+  fila: { display: "grid", gap: 2, padding: "8px 10px", borderRadius: theme.RADIUS_SM, border: `1px solid ${theme.BORDER_SOFT}` },
+  filaAlerta: { background: theme.WARN_BG, borderColor: theme.WARN_BORDER },
+  filaTop: { display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" },
+  filaTarea: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_SM },
+  filaDelta: { color: theme.TEXT, fontWeight: 950, fontSize: theme.FS_SM, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   lista: { margin: 0, paddingLeft: 18, display: "grid", gap: 6, color: theme.TEXT, fontWeight: 700, fontSize: theme.FS_SM },
 };

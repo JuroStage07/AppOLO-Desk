@@ -42,7 +42,7 @@ function duracion(desde, hasta) {
  * checklist se cierra sola. `finalizar` abre directo el paso de cierre (lo usa
  * el tablero al soltar la tarjeta en "Finalizada").
  */
-export default function OtSheet({ open, ot, usuarios, acceso, miId, scope, finalizar = false, onClose, onChanged, onAbrirChecklist }) {
+export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, scope, finalizar = false, onClose, onChanged, onAbrirChecklist }) {
   const toast = useToast();
   const camara = useRef(null);
   const [nota, setNota] = useState("");
@@ -74,7 +74,7 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, scope, final
   const abierta = ["solicitada", "en_proceso", "en_revision"].includes(ot.estado);
   const esResponsable = Boolean(miId && (ot.responsables || []).includes(miId));
   const puedeMover = acceso.gestionar || esResponsable;
-  const nombre = (id) => usuarios.find((u) => u.id === id)?.nombre || "Usuario";
+  const nombre = (id) => [...usuarios, ...todos].find((u) => u.id === id)?.nombre || "Usuario";
   const cambiaronResp =
     JSON.stringify([...responsables].sort()) !== JSON.stringify([...(ot.responsables || [])].sort()) ||
     prioridad !== ot.prioridad;
@@ -285,7 +285,10 @@ const styles = {
   personas: {
     display: "grid",
     gap: 2,
-    maxHeight: 220,
+    // Alto fijo: dentro del panel (grid) una lista con overflow se encogía a 0.
+    height: 220,
+    flexShrink: 0,
+    alignContent: "start",
     overflowY: "auto",
     border: `1px solid ${theme.BORDER}`,
     borderRadius: theme.RADIUS_MD,
