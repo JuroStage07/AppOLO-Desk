@@ -218,7 +218,7 @@ export const PERMISSION_CATALOG = [
       {
         key: "boletasCambiarChofer",
         label: "Cambiar chofer (anula la boleta)",
-        apps: DESK,
+        apps: AMBAS,
         impliedBy: [],
         roles: ["dev"],
         desc: "Anula una boleta pendiente y devuelve su despacho a «chofer pendiente» para asignar otro chofer.",
