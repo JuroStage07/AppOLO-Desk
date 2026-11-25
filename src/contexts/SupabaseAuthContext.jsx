@@ -8,6 +8,11 @@
 // El scope NO lo declara el cliente: lo inyecta el Custom Access Token Hook
 // server-side. Acá solo se LEE el payload del JWT (sin validar la firma; la
 // validación real la hace Postgres vía RLS).
+//
+// Sesión automática: si hay usuario de Firebase y no hay sesión de Supabase, se
+// abre la del propio usuario con `asegurarSesionSupabase` (el mismo puente que
+// la app móvil). Una sesión ya abierta —por ejemplo la del login manual del
+// área de Desarrollo— no se reemplaza.
 
 import React, {
   createContext,
@@ -15,12 +20,15 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   supabaseDespachoDev,
   isDespachoDevConfigured,
 } from "../services/supabaseDespachoDev";
+import { abrirSesionSupabaseDelUsuario } from "../services/sesionSupabase";
+import { AuthCtx } from "../auth/AuthProvider";
 
 export const SupabaseAuthCtx = createContext(null);
 
@@ -101,6 +109,46 @@ export default function SupabaseAuthProvider({ children }) {
     };
   }, [applySession]);
 
+  const authFirebase = useContext(AuthCtx);
+  const firebaseUid = authFirebase?.user?.uid || null;
+  const firebaseCargando = Boolean(authFirebase?.loading);
+  // Un solo intento por usuario de Firebase: si falla no se reintenta en bucle
+  // con cada render; se vuelve a probar al cambiar de usuario o recargar.
+  const autoIntentadoPara = useRef(null);
+  const hasSessionAhora = Boolean(session?.access_token);
+  // Las sesiones abiertas por el puente llevan el uid de Firebase en la
+  // metadata (lo graba asegurarSesionSupabase al crear el usuario). Las del
+  // login manual del área de Desarrollo no lo llevan y no se tocan.
+  const uidDeLaSesion = session?.user?.user_metadata?.firebase_uid || null;
+
+  useEffect(() => {
+    if (!isDespachoDevConfigured || !supabaseDespachoDev) return;
+    if (!sessionReady || firebaseCargando) return;
+
+    // Sin usuario de Firebase no puede quedar una sesión del puente: sería un
+    // token válido con el scope de alguien que ya salió.
+    if (!firebaseUid) {
+      autoIntentadoPara.current = null;
+      if (uidDeLaSesion) supabaseDespachoDev.auth.signOut().catch(() => {});
+      return;
+    }
+
+    // La sesión es del puente pero de OTRO usuario de Firebase: se reemplaza.
+    const sesionAjena = Boolean(uidDeLaSesion && uidDeLaSesion !== firebaseUid);
+    if (hasSessionAhora && !sesionAjena) return;
+    if (autoIntentadoPara.current === firebaseUid) return;
+    autoIntentadoPara.current = firebaseUid;
+
+    abrirSesionSupabaseDelUsuario().then((res) => {
+      if (!res.ok) {
+        console.warn("Supabase · no se pudo abrir la sesión del usuario:", res.error);
+        setLastError(res.error || "");
+        // Mejor sin sesión que leyendo con el scope de otro usuario.
+        if (sesionAjena) supabaseDespachoDev.auth.signOut().catch(() => {});
+      }
+    });
+  }, [firebaseUid, firebaseCargando, sessionReady, hasSessionAhora, uidDeLaSesion]);
+
   const signIn = useCallback(async (email, password) => {
     if (!supabaseDespachoDev) return { ok: false, error: "Supabase no está configurado." };
     setLoading(true);
@@ -166,6 +214,24 @@ export default function SupabaseAuthProvider({ children }) {
     }
   }, []);
 
+  // Reemplaza la sesión actual (p. ej. la compartida del login manual del área
+  // de Desarrollo) por la del usuario de Firebase. Los módulos que deciden por
+  // persona (Mantenimiento preventivo) la necesitan.
+  const usarMiUsuario = useCallback(async () => {
+    if (!supabaseDespachoDev) return { ok: false, error: "Supabase no está configurado." };
+    setLoading(true);
+    setLastError("");
+    try {
+      await supabaseDespachoDev.auth.signOut().catch(() => {});
+      autoIntentadoPara.current = firebaseUid;
+      const res = await abrirSesionSupabaseDelUsuario();
+      if (!res.ok) setLastError(res.error || "");
+      return res;
+    } finally {
+      setLoading(false);
+    }
+  }, [firebaseUid]);
+
   const value = useMemo(() => {
     const hasSession = Boolean(session?.access_token && session?.user);
     const scopeComplete = Boolean(
@@ -184,8 +250,11 @@ export default function SupabaseAuthProvider({ children }) {
       signIn,
       signUpConScope,
       signOut,
+      // true si la sesión de Supabase es la del propio usuario de Firebase.
+      sesionPropia: Boolean(firebaseUid && uidDeLaSesion === firebaseUid),
+      usarMiUsuario,
     };
-  }, [session, scope, sessionReady, loading, lastError, signIn, signUpConScope, signOut]);
+  }, [session, scope, sessionReady, loading, lastError, signIn, signUpConScope, signOut, firebaseUid, uidDeLaSesion, usarMiUsuario]);
 
   return <SupabaseAuthCtx.Provider value={value}>{children}</SupabaseAuthCtx.Provider>;
 }
@@ -207,6 +276,8 @@ export function useSupabaseAuth() {
       signIn: async () => ({ ok: false, error: "Provider ausente." }),
       signUpConScope: async () => ({ ok: false, error: "Provider ausente." }),
       signOut: async () => ({ ok: true }),
+      sesionPropia: false,
+      usarMiUsuario: async () => ({ ok: false, error: "Provider ausente." }),
     };
   }
   return ctx;
