@@ -1682,3 +1682,116 @@ exports.equiposSupabaseBackfill = onCall(
     return { ok: true, equipos: snap.size, copiados: filas.length, sinScope };
   }
 );
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mantenimiento preventivo (Supabase) ↔ Desk y app móvil.
+// ─────────────────────────────────────────────────────────────────────────────
+const { EAS_PROJECT_ID, notificacionDesdeAlerta, mensajesPush } = require("./mantAlertasCore");
+
+/** fetch a Supabase con la service role (REST o Storage). */
+async function supabaseService(path, { method = "GET", body, headers = {} } = {}) {
+  const url = safe(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const key = safe(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!url || !key) throw new Error("Falta SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Functions.");
+  const res = await fetch(`${url}${path}`, {
+    method,
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await res.text();
+  if (!res.ok) throw new Error(`Supabase ${method} ${path.split("?")[0]}: HTTP ${res.status} ${raw.slice(0, 200)}`);
+  return raw ? JSON.parse(raw) : null;
+}
+
+/**
+ * Cada 5 minutos: las alertas nuevas de mant_alertas pasan a la campana de Desk
+ * (notifications) y a push de la app. Marca notificada_at para no repetir.
+ */
+exports.mantAlertasNotificar = onSchedule(
+  { schedule: "every 5 minutes", timeZone: "America/Costa_Rica", region: "us-central1" },
+  async () => {
+    const alertas = await supabaseService(
+      "/rest/v1/mant_alertas?select=*,dest:app_perfiles!mant_alertas_destinatario_id_fkey(firebase_uid)" +
+        "&notificada_at=is.null&leida_at=is.null&order=created_at.asc&limit=200"
+    );
+    if (!alertas?.length) return null;
+
+    const db = getFirestore();
+    const enviados = [];
+    for (const a of alertas) {
+      const uid = a.dest?.firebase_uid;
+      if (uid) {
+        const n = notificacionDesdeAlerta(a, uid);
+        await db
+          .collection("notifications")
+          .doc(n.id)
+          .create({ ...n.data, read: false, readAt: null, createdAt: FieldValue.serverTimestamp() })
+          .catch((err) => {
+            if (!(err?.code === 6 || /already exists/i.test(String(err?.message || "")))) throw err;
+          });
+
+        const tSnap = await db
+          .collection("pushTokens")
+          .where("projectId", "==", EAS_PROJECT_ID)
+          .where("userId", "==", uid)
+          .get();
+        const tokens = [...new Set(tSnap.docs.map((d) => d.data()?.token).filter(Boolean))];
+        if (tokens.length) {
+          await fetch("https://exp.host/--/api/v2/push/send", {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(mensajesPush(a, tokens)),
+          }).catch((err) => console.warn("mantAlertasNotificar push:", err?.message));
+        }
+      }
+      enviados.push(a.id);
+    }
+    await supabaseService(`/rest/v1/mant_alertas?id=in.(${enviados.join(",")})`, {
+      method: "PATCH",
+      body: { notificada_at: new Date().toISOString() },
+      headers: { Prefer: "return=minimal" },
+    });
+    console.log(`mantAlertasNotificar: ${enviados.length} alertas notificadas.`);
+    return null;
+  }
+);
+
+/**
+ * Diario 02:30: borra del bucket las fotos de evidencia con más de 30 días y
+ * marca foto_expirada (la fila queda, la foto no).
+ */
+exports.mantFotosLimpieza = onSchedule(
+  { schedule: "30 2 * * *", timeZone: "America/Costa_Rica", region: "us-central1" },
+  async () => {
+    const limite = new Date(Date.now() - 30 * 86400000).toISOString();
+    const items = await supabaseService(
+      `/rest/v1/mant_ejecucion_items?select=id,foto_path&foto_expirada=is.false&foto_path=not.is.null&foto_at=lt.${limite}&limit=500`
+    );
+    const ots = await supabaseService(
+      `/rest/v1/mant_ots?select=id,foto_cierre_path&foto_expirada=is.false&foto_cierre_path=not.is.null&foto_cierre_at=lt.${limite}&limit=500`
+    );
+    const rutas = [...items.map((i) => i.foto_path), ...ots.map((o) => o.foto_cierre_path)];
+    for (let i = 0; i < rutas.length; i += 100) {
+      await supabaseService("/storage/v1/object/mant-evidencias", {
+        method: "DELETE",
+        body: { prefixes: rutas.slice(i, i + 100) },
+      });
+    }
+    if (items.length) {
+      await supabaseService(`/rest/v1/mant_ejecucion_items?id=in.(${items.map((i) => i.id).join(",")})`, {
+        method: "PATCH",
+        body: { foto_expirada: true },
+        headers: { Prefer: "return=minimal" },
+      });
+    }
+    if (ots.length) {
+      await supabaseService(`/rest/v1/mant_ots?id=in.(${ots.map((o) => o.id).join(",")})`, {
+        method: "PATCH",
+        body: { foto_expirada: true },
+        headers: { Prefer: "return=minimal" },
+      });
+    }
+    console.log(`mantFotosLimpieza: ${rutas.length} fotos borradas.`);
+    return null;
+  }
+);

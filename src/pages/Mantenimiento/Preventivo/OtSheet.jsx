@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Play, Eye, CheckCircle2, XOctagon, Users } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, CheckCircle2, ClipboardCheck, Eye, Play, Users, XOctagon } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -9,7 +9,14 @@ import {
   useToast,
   theme,
 } from "../../../components/ui";
-import { ESTADO_OT, asignarOt, cambiarEstadoOt, fechaCorta } from "../../../services/mantenimiento/preventivoApi";
+import {
+  ESTADO_OT,
+  asignarOt,
+  cambiarEstadoOt,
+  fechaCorta,
+  subirFoto,
+} from "../../../services/mantenimiento/preventivoApi";
+import { CamaraInput, FotoMini } from "./Foto";
 
 function Dato({ label, value }) {
   return (
@@ -20,32 +27,57 @@ function Dato({ label, value }) {
   );
 }
 
+function duracion(desde, hasta) {
+  if (!desde || !hasta) return null;
+  const min = Math.round((new Date(hasta) - new Date(desde)) / 60000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? `${h} h ${min % 60} min` : `${Math.round(h / 24)} días`;
+}
+
 /**
- * Detalle de una OT de Supabase: asignar responsables, moverla de estado y
- * finalizarla. Si viene de un checklist preventivo, al finalizarla la línea
- * del checklist se cierra sola.
+ * Detalle de una OT: responsables, prioridad, mover de estado y finalizar (con
+ * foto de cierre opcional). Si viene de un checklist preventivo, muestra la
+ * foto de la revisión y un acceso al checklist; al finalizarla la línea del
+ * checklist se cierra sola. `finalizar` abre directo el paso de cierre (lo usa
+ * el tablero al soltar la tarjeta en "Finalizada").
  */
-export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onChanged }) {
+export default function OtSheet({ open, ot, usuarios, acceso, miId, scope, finalizar = false, onClose, onChanged, onAbrirChecklist }) {
   const toast = useToast();
+  const camara = useRef(null);
   const [nota, setNota] = useState("");
   const [responsables, setResponsables] = useState([]);
   const [prioridad, setPrioridad] = useState("media");
-  const [anular, setAnular] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [modo, setModo] = useState(null); // null | "anular" | "finalizar"
+  const [foto, setFoto] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     if (!open || !ot) return;
     setNota("");
-    setAnular(false);
+    setBusca("");
+    setFoto(null);
+    setModo(finalizar ? "finalizar" : null);
     setResponsables(ot.responsables || []);
     setPrioridad(ot.prioridad || "media");
-  }, [open, ot]);
+  }, [open, ot, finalizar]);
+
+  const usuariosFiltrados = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const lista = q ? usuarios.filter((u) => (u.nombre || "").toLowerCase().includes(q)) : usuarios;
+    // Los ya elegidos primero.
+    return [...lista].sort((a, b) => Number(responsables.includes(b.id)) - Number(responsables.includes(a.id)));
+  }, [usuarios, busca, responsables]);
 
   if (!ot) return null;
   const abierta = ["solicitada", "en_proceso", "en_revision"].includes(ot.estado);
   const esResponsable = Boolean(miId && (ot.responsables || []).includes(miId));
   const puedeMover = acceso.gestionar || esResponsable;
   const nombre = (id) => usuarios.find((u) => u.id === id)?.nombre || "Usuario";
+  const cambiaronResp =
+    JSON.stringify([...responsables].sort()) !== JSON.stringify([...(ot.responsables || [])].sort()) ||
+    prioridad !== ot.prioridad;
 
   async function hacer(fn, ok) {
     setGuardando(true);
@@ -60,15 +92,28 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onC
     }
   }
 
-  const mover = (estado, ok) => hacer(() => cambiarEstadoOt({ otId: ot.id, estado, nota }), ok);
+  const mover = (estado, ok, fotoPath) => hacer(() => cambiarEstadoOt({ otId: ot.id, estado, nota, fotoPath }), ok);
+
+  async function alTomarFoto(file) {
+    setGuardando(true);
+    try {
+      setFoto(await subirFoto(scope, "ots", ot.id, file));
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setGuardando(false);
+    }
+  }
 
   return (
     <Sheet open={open} onClose={onClose} title={`${ot.numero_formateado} · ${ot.titulo}`} maxWidth={680}>
+      <CamaraInput ref={camara} onFoto={alTomarFoto} />
       <Sheet.Body>
         <div style={styles.header}>
           <StatusPill tone={ESTADO_OT[ot.estado]?.tone} icon={null}>{ESTADO_OT[ot.estado]?.label}</StatusPill>
           <span style={styles.meta}>
             {ot.origen === "preventivo" ? "Desde checklist preventivo" : "Manual"} · creada {fechaCorta(ot.created_at)}
+            {duracion(ot.iniciada_at, ot.finalizada_at) ? ` · trabajo: ${duracion(ot.iniciada_at, ot.finalizada_at)}` : ""}
           </span>
         </div>
 
@@ -79,17 +124,52 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onC
           <Dato label="Solicitó" value={ot.solicitante_nombre} />
         </div>
         {ot.descripcion ? <div style={styles.desc}>{ot.descripcion}</div> : null}
+
+        {ot.item?.foto_path || ot.foto_cierre_path ? (
+          <div style={styles.fotos}>
+            {ot.item?.foto_path ? (
+              <div style={styles.fotoCol}>
+                <FotoMini ruta={ot.item.foto_path} expirada={ot.item.foto_expirada} size={96} />
+                <span style={styles.fotoTxt}>Revisión</span>
+              </div>
+            ) : null}
+            {ot.foto_cierre_path ? (
+              <div style={styles.fotoCol}>
+                <FotoMini ruta={ot.foto_cierre_path} expirada={ot.foto_expirada} size={96} />
+                <span style={styles.fotoTxt}>Cierre</span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {ot.item?.ejecucion_id ? (
+          <button type="button" style={styles.link} onClick={() => onAbrirChecklist?.(ot.item.ejecucion_id)}>
+            <ClipboardCheck size={14} /> Ver el checklist de origen ({ot.item.descripcion}) ›
+          </button>
+        ) : null}
         {ot.notas ? <div style={styles.notas}><strong>Notas:</strong> {ot.notas}</div> : null}
         {ot.anulada_motivo ? <div style={styles.notas}><strong>Anulada:</strong> {ot.anulada_motivo}</div> : null}
 
-        {abierta && acceso.gestionar ? (
+        {abierta && acceso.gestionar && !modo ? (
           <>
-            <Field label="Responsables" hint="Podés elegir varios (en computadora: Ctrl + clic). Reciben un aviso.">
-              <Field.Select multiple value={responsables} style={{ minHeight: 120 }}
-                onChange={(e) => setResponsables([...e.target.selectedOptions].map((o) => o.value))}>
-                {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-              </Field.Select>
+            <Field label={`Responsables (${responsables.length})`} hint="Personal de mantenimiento. Reciben un aviso.">
+              <Field.Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar persona…" />
             </Field>
+            <div style={styles.personas}>
+              {usuariosFiltrados.map((u) => (
+                <label key={u.id} style={styles.persona}>
+                  <input
+                    type="checkbox"
+                    checked={responsables.includes(u.id)}
+                    onChange={(e) =>
+                      setResponsables((r) => (e.target.checked ? [...r, u.id] : r.filter((x) => x !== u.id)))
+                    }
+                  />
+                  {u.nombre}
+                </label>
+              ))}
+              {!usuariosFiltrados.length ? <span style={styles.meta}>Sin coincidencias.</span> : null}
+            </div>
             <Field label="Prioridad">
               <Field.Select value={prioridad} onChange={(e) => setPrioridad(e.target.value)}>
                 <option value="alta">Alta</option>
@@ -97,31 +177,55 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onC
                 <option value="baja">Baja</option>
               </Field.Select>
             </Field>
-            <SecondaryButton icon={Users} loading={guardando}
-              onClick={() => hacer(() => asignarOt({ otId: ot.id, responsables, prioridad }), "Responsables actualizados.")}>
-              Guardar responsables
-            </SecondaryButton>
+            {cambiaronResp ? (
+              <SecondaryButton icon={Users} loading={guardando}
+                onClick={() => hacer(() => asignarOt({ otId: ot.id, responsables, prioridad }), "Responsables actualizados.")}>
+                Guardar responsables y prioridad
+              </SecondaryButton>
+            ) : null}
           </>
         ) : (ot.responsables || []).length ? (
           <Dato label="Responsables" value={(ot.responsables || []).map(nombre).join(", ")} />
         ) : null}
 
+        {abierta && modo === "finalizar" ? (
+          <div style={styles.cierre}>
+            <strong>Finalizar la OT</strong>
+            <div style={styles.fotos}>
+              {foto ? <FotoMini ruta={foto} size={96} /> : null}
+              <SecondaryButton icon={Camera} loading={guardando} onClick={() => camara.current?.click()}>
+                {foto ? "Cambiar foto" : "Foto del trabajo terminado"}
+              </SecondaryButton>
+            </div>
+          </div>
+        ) : null}
+
         {abierta && (puedeMover || acceso.finalizar || acceso.eliminar) ? (
-          <Field label={anular ? "Motivo de anulación" : "Nota (opcional)"} required={anular}
-            hint={anular ? "Mínimo 10 caracteres." : "Queda en las notas de la OT."}>
+          <Field label={modo === "anular" ? "Motivo de anulación" : "Nota (opcional)"} required={modo === "anular"}
+            hint={modo === "anular" ? "Mínimo 10 caracteres." : "Queda en las notas de la OT."}>
             <Field.Textarea value={nota} onChange={(e) => setNota(e.target.value)} />
           </Field>
         ) : null}
       </Sheet.Body>
 
       <Sheet.Actions style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
-        {abierta && anular ? (
+        {abierta && modo === "anular" ? (
           <>
-            <SecondaryButton onClick={() => setAnular(false)}>Volver</SecondaryButton>
+            <SecondaryButton onClick={() => setModo(null)}>Volver</SecondaryButton>
             <PrimaryButton icon={XOctagon} loading={guardando} disabled={nota.trim().length < 10}
               style={{ background: theme.DANGER, borderColor: theme.DANGER }}
               onClick={() => mover("anulada", "OT anulada.")}>
               Anular OT
+            </PrimaryButton>
+          </>
+        ) : abierta && modo === "finalizar" ? (
+          <>
+            <SecondaryButton onClick={() => (finalizar ? onClose?.() : setModo(null))}>Volver</SecondaryButton>
+            <PrimaryButton icon={CheckCircle2} loading={guardando}
+              onClick={() => mover("finalizada", ot.ejecucion_item_id
+                ? "OT finalizada. La línea del checklist quedó resuelta."
+                : "OT finalizada.", foto)}>
+              Confirmar cierre
             </PrimaryButton>
           </>
         ) : (
@@ -137,15 +241,10 @@ export default function OtSheet({ open, ot, usuarios, acceso, miId, onClose, onC
               </SecondaryButton>
             ) : null}
             {abierta && acceso.finalizar ? (
-              <PrimaryButton icon={CheckCircle2} loading={guardando}
-                onClick={() => mover("finalizada", ot.ejecucion_item_id
-                  ? "OT finalizada. La línea del checklist quedó resuelta."
-                  : "OT finalizada.")}>
-                Finalizar
-              </PrimaryButton>
+              <PrimaryButton icon={CheckCircle2} onClick={() => setModo("finalizar")}>Finalizar</PrimaryButton>
             ) : null}
             {abierta && acceso.eliminar && !ot.ejecucion_item_id ? (
-              <SecondaryButton icon={XOctagon} style={{ color: theme.DANGER }} onClick={() => setAnular(true)}>
+              <SecondaryButton icon={XOctagon} style={{ color: theme.DANGER }} onClick={() => setModo("anular")}>
                 Anular
               </SecondaryButton>
             ) : null}
@@ -166,4 +265,48 @@ const styles = {
   datoValue: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_SM },
   desc: { color: theme.TEXT, fontWeight: 700, fontSize: theme.FS_BASE, whiteSpace: "pre-wrap" },
   notas: { color: theme.SLATE, fontWeight: 700, fontSize: theme.FS_SM, whiteSpace: "pre-wrap" },
+  fotos: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" },
+  fotoCol: { display: "grid", gap: 4, justifyItems: "center" },
+  fotoTxt: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_XS },
+  link: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    justifySelf: "start",
+    background: "none",
+    border: 0,
+    padding: 0,
+    cursor: "pointer",
+    color: theme.ACCENT,
+    fontWeight: 900,
+    fontSize: theme.FS_SM,
+    textAlign: "left",
+  },
+  personas: {
+    display: "grid",
+    gap: 2,
+    maxHeight: 220,
+    overflowY: "auto",
+    border: `1px solid ${theme.BORDER}`,
+    borderRadius: theme.RADIUS_MD,
+    padding: 6,
+  },
+  persona: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "8px 6px",
+    fontWeight: 700,
+    fontSize: theme.FS_BASE,
+    color: theme.TEXT,
+    cursor: "pointer",
+  },
+  cierre: {
+    display: "grid",
+    gap: 8,
+    padding: 12,
+    borderRadius: theme.RADIUS_MD,
+    border: `1px solid ${theme.BORDER}`,
+    background: theme.SURFACE_INSET,
+  },
 };

@@ -41,6 +41,7 @@ function vacio(tipo) {
     asignadoId: "",
     encargadoId: "",
     activo: true,
+    exigeFoto: true,
     items: (tipo === "equipo" ? SUGERENCIAS_EQUIPO : SUGERENCIAS_INFRA).map((d) => ({ id: null, descripcion: d })),
   };
 }
@@ -59,6 +60,7 @@ function desdePlan(p) {
     asignadoId: p.asignado_id || "",
     encargadoId: p.encargado_id || "",
     activo: p.activo,
+    exigeFoto: p.exige_foto !== false,
     items: (p.items || [])
       .filter((i) => i.activo)
       .sort((a, b) => a.orden - b.orden)
@@ -186,7 +188,7 @@ export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", z
         </div>
 
         <div style={styles.grid2}>
-          <Field label="Le toca a" hint="Recibe el aviso y llena el checklist.">
+          <Field label="Le toca a" hint="Personal de mantenimiento. Recibe el aviso y llena el checklist.">
             <Field.Select value={f.asignadoId} onChange={(e) => set("asignadoId", e.target.value)}>
               <option value="">Sin asignar</option>
               {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
@@ -221,6 +223,10 @@ export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", z
           </div>
         </div>
 
+        <label style={styles.check}>
+          <input type="checkbox" checked={f.exigeFoto} onChange={(e) => set("exigeFoto", e.target.checked)} /> Exigir foto
+          en cada línea revisada (se guarda 30 días)
+        </label>
         {f.id ? (
           <label style={styles.check}>
             <input type="checkbox" checked={f.activo} onChange={(e) => set("activo", e.target.checked)} /> Plan activo

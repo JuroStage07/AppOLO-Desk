@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, MinusCircle, Wrench, Ban } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, CheckCircle2, MinusCircle, Wrench, Ban } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -19,19 +19,24 @@ import {
   obtenerEjecucion,
   responderItem,
   omitirEjecucion,
+  subirFoto,
 } from "../../../services/mantenimiento/preventivoApi";
+import { CamaraInput, FotoMini } from "./Foto";
 
 /**
  * Checklist de un mantenimiento preventivo. Cada línea se marca OK, No aplica
- * o Requiere trabajo. "Requiere trabajo" pide qué hay que hacer y crea una OT;
- * esa línea se cierra sola cuando la OT se finaliza.
+ * o Requiere trabajo. Si el plan exige foto, "OK" abre la cámara y la línea se
+ * guarda con la foto. "Requiere trabajo" pide qué hay que hacer (y la foto) y
+ * crea una OT; esa línea se cierra sola cuando la OT se finaliza.
  */
-export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOmitir, onClose, onChanged }) {
+export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, puedeOmitir, onClose, onChanged, onAbrirOt }) {
   const toast = useToast();
+  const camara = useRef(null);
+  const pendiente = useRef(null); // { item, resultado, extra } esperando la foto
   const [ej, setEj] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(null); // id de la línea en curso
-  const [trabajo, setTrabajo] = useState(null); // { itemId, nota, prioridad }
+  const [trabajo, setTrabajo] = useState(null); // { itemId, nota, prioridad, foto }
   const [omitir, setOmitir] = useState(null); // motivo
 
   const cargar = useCallback(async () => {
@@ -55,6 +60,8 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
     else setEj(null);
   }, [open, cargar]);
 
+  const exigeFoto = ej?.plan?.exige_foto !== false;
+
   async function responder(item, resultado, extra = {}) {
     setGuardando(item.id);
     try {
@@ -69,6 +76,43 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
     } finally {
       setGuardando(null);
     }
+  }
+
+  /** Abre la cámara; al volver con la foto la sube y ejecuta `luego(ruta)`. */
+  function pedirFoto(item, luego) {
+    pendiente.current = { item, luego };
+    camara.current?.click();
+  }
+
+  async function alTomarFoto(file) {
+    const p = pendiente.current;
+    pendiente.current = null;
+    if (!p) return;
+    setGuardando(p.item.id);
+    try {
+      const ruta = await subirFoto(scope, "ejecuciones", ejecucionId, file);
+      await p.luego(ruta);
+    } catch (e) {
+      toast.error(e.message);
+      setGuardando(null);
+    }
+  }
+
+  function marcar(item, resultado) {
+    if (resultado === "ok" && exigeFoto && !item.foto_path) {
+      pedirFoto(item, (ruta) => responder(item, "ok", { fotoPath: ruta }));
+      return;
+    }
+    responder(item, resultado);
+  }
+
+  function crearOt(item) {
+    const extra = { nota: trabajo.nota, prioridad: trabajo.prioridad, fotoPath: trabajo.foto };
+    if (exigeFoto && !trabajo.foto && !item.foto_path) {
+      pedirFoto(item, (ruta) => responder(item, "requiere_trabajo", { ...extra, fotoPath: ruta }));
+      return;
+    }
+    responder(item, "requiere_trabajo", extra);
   }
 
   async function confirmarOmitir() {
@@ -90,6 +134,7 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
 
   return (
     <Sheet open={open} onClose={onClose} title={ej?.titulo || "Checklist"} maxWidth={720}>
+      <CamaraInput ref={camara} onFoto={alTomarFoto} />
       <Sheet.Body>
         {cargando && !ej ? (
           <div style={styles.center}><Spinner /></div>
@@ -100,10 +145,15 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
                 {ESTADO_EJECUCION[ej.estado]?.label || ej.estado}
               </StatusPill>
               <span style={styles.meta}>
-                {ej.tipo === "equipo" ? "Equipo" : "Infraestructura"} · Programado {fechaCorta(ej.fecha_programada)}
-                {!cerrado && cuando ? ` · ${cuando.texto}` : ""} · {hechas}/{total} revisadas
+                {ej.tipo === "equipo" ? "Equipo" : "Infraestructura"} · {fechaCorta(ej.fecha_programada)}
+                {!cerrado && cuando ? ` · ${cuando.texto}` : ""}
+                {exigeFoto ? " · foto en cada línea" : ""}
               </span>
             </div>
+            <div style={styles.progreso} aria-label={`${hechas} de ${total} revisadas`}>
+              <div style={{ ...styles.barra, width: `${total ? (hechas / total) * 100 : 0}%` }} />
+            </div>
+            <div style={styles.meta}>{hechas} de {total} revisadas</div>
 
             {!puedeLlenar && !cerrado ? (
               <div style={styles.aviso}>
@@ -116,34 +166,40 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
                 const r = RESULTADO_ITEM[it.resultado] || RESULTADO_ITEM.pendiente;
                 const bloqueada = ["requiere_trabajo", "resuelto"].includes(it.resultado);
                 const enTrabajo = trabajo?.itemId === it.id;
+                const ocupado = guardando === it.id;
                 return (
-                  <div key={it.id} style={styles.item}>
+                  <div key={it.id} style={{ ...styles.item, ...(it.resultado === "pendiente" ? {} : styles.itemHecho) }}>
                     <div style={styles.itemTop}>
                       <span style={styles.itemTexto}>{it.descripcion}</span>
                       <StatusPill tone={r.tone} icon={null}>{r.label}</StatusPill>
                     </div>
 
-                    {it.nota ? <div style={styles.nota}>{it.nota}</div> : null}
-                    {it.ot ? (
-                      <div style={styles.ot}>
-                        {it.ot.numero_formateado} · {ESTADO_OT[it.ot.estado]?.label || it.ot.estado}
-                        {it.resultado === "requiere_trabajo" ? " — la línea se cierra sola al finalizar la OT" : ""}
+                    {it.foto_path || it.nota ? (
+                      <div style={styles.detalle}>
+                        <FotoMini ruta={it.foto_path} expirada={it.foto_expirada} />
+                        {it.nota ? <div style={styles.nota}>{it.nota}</div> : null}
                       </div>
+                    ) : null}
+                    {it.ot ? (
+                      <button type="button" style={styles.ot} onClick={() => onAbrirOt?.(it.ot.id)}>
+                        {it.ot.numero_formateado} · {ESTADO_OT[it.ot.estado]?.label || it.ot.estado}
+                        {it.resultado === "requiere_trabajo" ? " — se cierra sola al finalizar la OT ›" : " ›"}
+                      </button>
                     ) : null}
 
                     {editable && !bloqueada && !enTrabajo ? (
                       <div style={styles.botones}>
-                        <SecondaryButton size="sm" icon={CheckCircle2} loading={guardando === it.id}
-                          onClick={() => responder(it, "ok")}
+                        <SecondaryButton size="sm" icon={exigeFoto && !it.foto_path ? Camera : CheckCircle2} loading={ocupado}
+                          onClick={() => marcar(it, "ok")}
                           style={it.resultado === "ok" ? styles.activo : undefined}>
                           OK
                         </SecondaryButton>
-                        <SecondaryButton size="sm" icon={Wrench} disabled={guardando === it.id}
-                          onClick={() => setTrabajo({ itemId: it.id, nota: "", prioridad: "media" })}>
+                        <SecondaryButton size="sm" icon={Wrench} disabled={ocupado}
+                          onClick={() => setTrabajo({ itemId: it.id, nota: "", prioridad: "media", foto: null })}>
                           Requiere trabajo
                         </SecondaryButton>
-                        <SecondaryButton size="sm" icon={MinusCircle} disabled={guardando === it.id}
-                          onClick={() => responder(it, "no_aplica")}
+                        <SecondaryButton size="sm" icon={MinusCircle} disabled={ocupado}
+                          onClick={() => marcar(it, "no_aplica")}
                           style={it.resultado === "no_aplica" ? styles.activo : undefined}>
                           No aplica
                         </SecondaryButton>
@@ -171,10 +227,10 @@ export default function ChecklistSheet({ open, ejecucionId, puedeLlenar, puedeOm
                         </Field>
                         <div style={styles.botones}>
                           <SecondaryButton size="sm" onClick={() => setTrabajo(null)}>Cancelar</SecondaryButton>
-                          <PrimaryButton size="sm" icon={Wrench} loading={guardando === it.id}
+                          <PrimaryButton size="sm" icon={exigeFoto && !it.foto_path ? Camera : Wrench} loading={ocupado}
                             disabled={trabajo.nota.trim().length < 5}
-                            onClick={() => responder(it, "requiere_trabajo", { nota: trabajo.nota, prioridad: trabajo.prioridad })}>
-                            Crear OT
+                            onClick={() => crearOt(it)}>
+                            {exigeFoto && !it.foto_path ? "Foto y crear OT" : "Crear OT"}
                           </PrimaryButton>
                         </div>
                       </div>
@@ -219,6 +275,8 @@ const styles = {
   center: { display: "grid", placeItems: "center", padding: 24 },
   header: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   meta: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_SM },
+  progreso: { height: 8, borderRadius: 999, background: theme.SURFACE_INSET, overflow: "hidden" },
+  barra: { height: "100%", background: theme.ACCENT, borderRadius: 999, transition: "width .3s" },
   aviso: {
     background: theme.WARN_BG,
     border: `1px solid ${theme.WARN_BORDER}`,
@@ -236,10 +294,22 @@ const styles = {
     border: `1px solid ${theme.BORDER}`,
     background: theme.SURFACE,
   },
+  itemHecho: { background: theme.SURFACE_INSET },
   itemTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  itemTexto: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_MD || 15 },
+  itemTexto: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_MD },
+  detalle: { display: "flex", gap: 10, alignItems: "flex-start" },
   nota: { color: theme.SLATE, fontWeight: 700, fontSize: theme.FS_SM },
-  ot: { color: theme.ACCENT, fontWeight: 900, fontSize: theme.FS_SM },
+  ot: {
+    justifySelf: "start",
+    background: "none",
+    border: 0,
+    padding: 0,
+    cursor: "pointer",
+    textAlign: "left",
+    color: theme.ACCENT,
+    fontWeight: 900,
+    fontSize: theme.FS_SM,
+  },
   botones: { display: "flex", gap: 8, flexWrap: "wrap" },
   activo: { borderColor: theme.ACCENT, color: theme.ACCENT },
   trabajo: { display: "grid", gap: 8, paddingTop: 4 },

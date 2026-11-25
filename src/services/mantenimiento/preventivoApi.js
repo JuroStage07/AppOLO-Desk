@@ -110,7 +110,9 @@ export const obtenerEjecucion = (id) =>
   run(
     db()
       .from("mant_ejecuciones")
-      .select("*, items:mant_ejecucion_items(*, ot:mant_ots!mant_ejecucion_items_ot_id_fkey(id, numero_formateado, estado))")
+      .select(
+        "*, plan:mant_planes(exige_foto), items:mant_ejecucion_items(*, ot:mant_ots!mant_ejecucion_items_ot_id_fkey(id, numero_formateado, estado))"
+      )
       .eq("id", id)
       .maybeSingle()
   );
@@ -118,7 +120,9 @@ export const obtenerEjecucion = (id) =>
 export function listarOts({ abiertas = true, limit = 200 } = {}) {
   let q = db()
     .from("mant_ots")
-    .select("*, zona:mant_zonas(nombre), equipo:mant_equipos(codigo, nombre)")
+    .select(
+      "*, zona:mant_zonas(nombre), equipo:mant_equipos(codigo, nombre), item:mant_ejecucion_items!mant_ots_item_fk(ejecucion_id, descripcion, foto_path, foto_expirada)"
+    )
     .order("created_at", { ascending: false })
     .limit(limit);
   q = abiertas
@@ -130,7 +134,52 @@ export function listarOts({ abiertas = true, limit = 200 } = {}) {
 export const listarAlertas = () =>
   run(db().from("mant_alertas").select("*").is("leida_at", null).order("created_at", { ascending: false }).limit(50));
 
-export const usuariosBodega = () => run(db().rpc("mant_usuarios_bodega"));
+/** Personal de mantenimiento de la bodega (o todos con `todos`). */
+export const usuariosBodega = (todos = false) => run(db().rpc("mant_usuarios_bodega", { p_todos: todos }));
+
+/** Duración por tarea (OTs finalizadas y checklists cerrados) desde una fecha. */
+export const analisis = (desde) => run(db().rpc("mant_analisis", desde ? { p_desde: desde } : {}));
+
+// ─── Fotos de evidencia (bucket privado mant-evidencias, se borran a 30 días) ─
+
+const BUCKET = "mant-evidencias";
+
+/** Reduce la foto a 1600 px de lado mayor en JPEG (~200-400 KB). */
+export async function comprimirImagen(file, max = 1600, calidad = 0.75) {
+  const bmp = await createImageBitmap(file);
+  const escala = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * escala);
+  canvas.height = Math.round(bmp.height * escala);
+  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close?.();
+  return new Promise((ok, mal) =>
+    canvas.toBlob((b) => (b ? ok(b) : mal(new Error("No se pudo procesar la foto."))), "image/jpeg", calidad)
+  );
+}
+
+/**
+ * Sube una foto. `carpeta` = "ejecuciones" | "ots"; `id` = id del checklist u OT
+ * (la base valida que la foto sea de ese registro). Devuelve la ruta.
+ */
+export async function subirFoto(scope, carpeta, id, file) {
+  if (!scope?.tenantId || !scope?.company || !scope?.bodegaId) {
+    throw new Error("La sesión de Supabase no tiene bodega.");
+  }
+  const blob = await comprimirImagen(file);
+  const ruta = `${scope.tenantId}/${scope.company}/${scope.bodegaId}/${carpeta}/${id}/${Date.now()}.jpg`;
+  const { error } = await db().storage.from(BUCKET).upload(ruta, blob, { contentType: "image/jpeg" });
+  if (error) throw new Error(error.message || "No se pudo subir la foto.");
+  return ruta;
+}
+
+/** URL temporal (1 h) para ver una foto. */
+export async function urlFoto(ruta) {
+  if (!ruta) return null;
+  const { data, error } = await db().storage.from(BUCKET).createSignedUrl(ruta, 3600);
+  if (error) return null;
+  return data?.signedUrl || null;
+}
 
 // ─── Escrituras ─────────────────────────────────────────────────────────────
 
@@ -147,13 +196,13 @@ export async function guardarZona({ id, nombre, descripcion, encargadoId, activo
 
 export const guardarPlan = (plan) => run(db().rpc("mant_guardar_plan", { p: plan }));
 
-export const responderItem = ({ itemId, resultado, nota, prioridad }) =>
+export const responderItem = ({ itemId, resultado, nota, prioridad, fotoPath }) =>
   run(
     db().rpc("mant_responder_item", {
       p_item_id: itemId,
       p_resultado: resultado,
       p_nota: nota || null,
-      p_foto_path: null,
+      p_foto_path: fotoPath || null,
       p_prioridad: prioridad || "media",
     })
   );
@@ -166,8 +215,15 @@ export const crearOt = (ot) => run(db().rpc("mant_ot_crear", { p: ot }));
 export const asignarOt = ({ otId, responsables, prioridad }) =>
   run(db().rpc("mant_ot_asignar", { p_ot_id: otId, p_responsables: responsables, p_prioridad: prioridad || null }));
 
-export const cambiarEstadoOt = ({ otId, estado, nota }) =>
-  run(db().rpc("mant_ot_estado", { p_ot_id: otId, p_estado: estado, p_nota: nota || null }));
+export const cambiarEstadoOt = ({ otId, estado, nota, fotoPath }) =>
+  run(
+    db().rpc("mant_ot_estado", {
+      p_ot_id: otId,
+      p_estado: estado,
+      p_nota: nota || null,
+      p_foto_path: fotoPath || null,
+    })
+  );
 
 export const marcarAlertasLeidas = (alertaId = null) =>
   run(db().rpc("mant_alerta_leer", { p_alerta_id: alertaId }));

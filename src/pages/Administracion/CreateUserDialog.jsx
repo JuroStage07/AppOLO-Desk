@@ -115,7 +115,9 @@ export default function CreateUserDialog({ open, catalog, onClose, onCreate, onC
             </div>
             )}
             <div style={styles.hint}>
-              {result.emailSent
+              {result.cuentaExistente
+                ? "Puede entrar ya con su método de siempre."
+                : result.emailSent
                 ? "También se le envió un correo de bienvenida con un enlace para crear su propia contraseña."
                 : result.emailError
                   ? `No se pudo enviar el correo de bienvenida (${result.emailError}). Compartile la contraseña temporal.`

@@ -1,8 +1,9 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, Bell, RefreshCw, CalendarClock, ClipboardCheck, Cog, Building2, Lock, MapPin, Plus, Wrench, History, UserCheck,
+  BarChart3, Columns3, List,
 } from "lucide-react";
 import {
   Brand, Card, Chip, ChipsRow, Container, EmptyState, ErrorState, GhostButton, Hero, KpiCard, KpiGrid, Main,
@@ -16,20 +17,25 @@ import { useSupabaseAuth } from "../../../contexts/SupabaseAuthContext";
 import {
   ESTADO_EJECUCION, ESTADO_OT, cuandoToca, etiquetaFrecuencia, fechaCorta,
   listarAlertas, listarEjecuciones, listarEquipos, listarOts, listarPlanes, listarZonas,
-  marcarAlertasLeidas, suscribirCambios, usuariosBodega,
+  marcarAlertasLeidas, suscribirCambios, usuariosBodega, cambiarEstadoOt,
 } from "../../../services/mantenimiento/preventivoApi";
 import ChecklistSheet from "./ChecklistSheet";
 import PlanSheet from "./PlanSheet";
 import ZonaSheet from "./ZonaSheet";
 import OtSheet from "./OtSheet";
+import OtTablero from "./OtTablero";
+import AnalisisPanel from "./AnalisisPanel";
 
 const TABS = [
   { key: "hacer", label: "Por hacer", icon: ClipboardCheck },
   { key: "planes", label: "Planes", icon: CalendarClock },
   { key: "zonas", label: "Zonas", icon: MapPin },
   { key: "ots", label: "OTs", icon: Wrench },
+  { key: "analisis", label: "Análisis", icon: BarChart3 },
   { key: "historial", label: "Historial", icon: History },
 ];
+
+const esEscritorio = () => typeof window !== "undefined" && window.matchMedia?.("(min-width: 900px)").matches;
 
 /**
  * Mantenimiento preventivo (Supabase). Infraestructura por zonas y equipos con
@@ -41,8 +47,9 @@ export default function PreventivoPage() {
   const toast = useToast();
   const can = useCan();
   const ot = useOtAccess();
-  const { configurado, sessionReady, hasSession, scopeComplete, sesionPropia, usarMiUsuario, supabaseUser, loading: cargandoSesion, lastError } =
+  const { configurado, sessionReady, hasSession, scopeComplete, sesionPropia, usarMiUsuario, supabaseUser, scope, loading: cargandoSesion, lastError } =
     useSupabaseAuth();
+  const [params, setParams] = useSearchParams();
 
   const { role } = useContext(AuthCtx) || {};
   const [sincronizando, setSincronizando] = useState(false);
@@ -52,10 +59,13 @@ export default function PreventivoPage() {
   const listo = configurado && hasSession && scopeComplete && sesionPropia;
 
   const [tab, setTab] = useState("hacer");
-  const [data, setData] = useState({ ejecuciones: [], cerradas: [], planes: [], zonas: [], equipos: [], ots: [], otsCerradas: [], alertas: [], usuarios: [] });
+  const [data, setData] = useState({ ejecuciones: [], cerradas: [], planes: [], zonas: [], equipos: [], ots: [], otsCerradas: [], alertas: [], usuarios: [], todos: [] });
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [verMias, setVerMias] = useState(false);
+  // Quien no gestiona ve primero lo suyo.
+  const [verMias, setVerMias] = useState(!puedeGestionar);
+  const [vistaOts, setVistaOts] = useState(esEscritorio() ? "tablero" : "lista");
+  const [otFinalizar, setOtFinalizar] = useState(false);
   const [checklist, setChecklist] = useState(null);
   const [plan, setPlan] = useState(undefined); // undefined = cerrado, null = nuevo
   const [tipoNuevo, setTipoNuevo] = useState("infraestructura");
@@ -69,7 +79,7 @@ export default function PreventivoPage() {
     }
     setError(null);
     try {
-      const [ejecuciones, cerradas, planes, zonas, equipos, ots, otsCerradas, alertas, usuarios] = await Promise.all([
+      const [ejecuciones, cerradas, planes, zonas, equipos, ots, otsCerradas, alertas, usuarios, todos] = await Promise.all([
         listarEjecuciones(),
         listarEjecuciones({ cerrados: true, limit: 50 }),
         listarPlanes(),
@@ -79,8 +89,9 @@ export default function PreventivoPage() {
         listarOts({ abiertas: false, limit: 50 }),
         listarAlertas(),
         usuariosBodega(),
+        usuariosBodega(true),
       ]);
-      setData({ ejecuciones, cerradas, planes, zonas, equipos, ots, otsCerradas, alertas, usuarios });
+      setData({ ejecuciones, cerradas, planes, zonas, equipos, ots, otsCerradas, alertas, usuarios, todos });
     } catch (e) {
       setError(e);
     } finally {
@@ -105,7 +116,38 @@ export default function PreventivoPage() {
     };
   }, [listo, cargar]);
 
-  const nombre = useCallback((id) => data.usuarios.find((u) => u.id === id)?.nombre || "", [data.usuarios]);
+  // Nombres de todos (alguien asignado antes puede no ser de mantenimiento);
+  // para asignar solo se ofrece el personal de mantenimiento (data.usuarios).
+  const nombre = useCallback((id) => data.todos.find((u) => u.id === id)?.nombre || "", [data.todos]);
+
+  const abrirOt = useCallback(
+    (id, finalizar = false) => {
+      const o = [...data.ots, ...data.otsCerradas].find((x) => x.id === id);
+      if (o) {
+        setChecklist(null);
+        setOtFinalizar(finalizar);
+        setOtSel(o);
+      } else if (id) {
+        toast.info("Esa OT ya no está en la lista.");
+      }
+    },
+    [data.ots, data.otsCerradas, toast]
+  );
+  const abrirChecklist = useCallback((id) => {
+    setOtSel(null);
+    setChecklist({ id });
+  }, []);
+
+  // Enlaces desde notificaciones: ?ej=<checklist> o ?ot=<ot>.
+  useEffect(() => {
+    if (cargando || !listo) return;
+    const ej = params.get("ej");
+    const o = params.get("ot");
+    if (!ej && !o) return;
+    if (ej) abrirChecklist(ej);
+    if (o) abrirOt(o);
+    setParams({}, { replace: true });
+  }, [cargando, listo, params, setParams, abrirChecklist, abrirOt]);
 
   const ejecucionesVista = useMemo(
     () => (verMias ? data.ejecuciones.filter((e) => e.asignado_id === miId || e.encargado_id === miId) : data.ejecuciones),
@@ -188,7 +230,7 @@ export default function PreventivoPage() {
   function PorHacer() {
     return (
       <div style={styles.stack}>
-        <KpiGrid>
+        <KpiGrid min={140} gap={10}>
           <KpiCard label="Vencidos" value={kpis.vencidos} icon={Bell} accent={kpis.vencidos > 0} />
           <KpiCard label="Para hoy" value={kpis.hoy} icon={CalendarClock} />
           <KpiCard label="Próximos" value={kpis.proximos} icon={ClipboardCheck} />
@@ -308,7 +350,7 @@ export default function PreventivoPage() {
             desc={`${o.origen === "preventivo" ? "Preventivo" : "Manual"} · ${o.zona?.nombre || [o.equipo?.codigo, o.equipo?.nombre].filter(Boolean).join(" ") || o.lugar || "—"} · prioridad ${o.prioridad}${(o.responsables || []).length ? ` · ${(o.responsables || []).map(nombre).join(", ")}` : " · sin responsable"}`}
             meta={fechaCorta(o.created_at)}
             extra={<StatusPill tone={ESTADO_OT[o.estado]?.tone} icon={null}>{ESTADO_OT[o.estado]?.label}</StatusPill>}
-            onClick={() => setOtSel(o)}
+            onClick={() => abrirOt(o.id)}
           />
         ))}
       </div>
@@ -349,9 +391,18 @@ export default function PreventivoPage() {
               <strong><Bell size={16} style={{ verticalAlign: -3 }} /> Tenés {data.alertas.length} aviso(s)</strong>
               <GhostButton size="sm" onClick={leerAlertas}>Marcar como leídos</GhostButton>
             </div>
-            <ul style={styles.alertasLista}>
-              {data.alertas.slice(0, 6).map((a) => <li key={a.id}>{a.mensaje}</li>)}
-            </ul>
+            <div style={styles.alertasLista}>
+              {data.alertas.slice(0, 6).map((a) => (
+                <button key={a.id} type="button" style={styles.alerta}
+                  onClick={() => {
+                    marcarAlertasLeidas(a.id).catch(() => {});
+                    if (a.ejecucion_id) abrirChecklist(a.ejecucion_id);
+                    else if (a.ot_id) abrirOt(a.ot_id);
+                  }}>
+                  {a.mensaje} <span style={styles.alertaIr}>Abrir ›</span>
+                </button>
+              ))}
+            </div>
           </Card>
         ) : null}
         <ChipsRow>
@@ -362,7 +413,41 @@ export default function PreventivoPage() {
         {tab === "hacer" ? <PorHacer /> : null}
         {tab === "planes" ? <Planes /> : null}
         {tab === "zonas" ? <Zonas /> : null}
-        {tab === "ots" ? <ListaOts ots={data.ots} vacio="No hay OTs abiertas." /> : null}
+        {tab === "ots" ? (
+          <div style={styles.stack}>
+            <ChipsRow>
+              <Chip active={vistaOts === "tablero"} onClick={() => setVistaOts("tablero")}>
+                <Columns3 size={14} style={{ verticalAlign: -2, marginRight: 4 }} />Tablero
+              </Chip>
+              <Chip active={vistaOts === "lista"} onClick={() => setVistaOts("lista")}>
+                <List size={14} style={{ verticalAlign: -2, marginRight: 4 }} />Lista
+              </Chip>
+            </ChipsRow>
+            {vistaOts === "tablero" ? (
+              <OtTablero
+                ots={data.ots}
+                finalizadas={data.otsCerradas.filter((o) => o.estado === "finalizada")}
+                nombre={nombre}
+                puedeMover={(o) => ot.gestionar || (o.responsables || []).includes(miId)}
+                puedeFinalizar={ot.finalizar}
+                onAbrir={(o) => abrirOt(o.id)}
+                onFinalizar={(o) => abrirOt(o.id, true)}
+                onMover={async (o, estado) => {
+                  try {
+                    await cambiarEstadoOt({ otId: o.id, estado });
+                    toast.success(`${o.numero_formateado}: ${ESTADO_OT[estado].label}.`);
+                    cargar();
+                  } catch (e) {
+                    toast.error(e.message);
+                  }
+                }}
+              />
+            ) : (
+              <ListaOts ots={data.ots} vacio="No hay OTs abiertas." />
+            )}
+          </div>
+        ) : null}
+        {tab === "analisis" ? <AnalisisPanel /> : null}
         {tab === "historial" ? <Historial /> : null}
       </div>
     );
@@ -376,7 +461,7 @@ export default function PreventivoPage() {
         <Topbar.Right>
           {role === "dev" ? (
             <GhostButton icon={RefreshCw} loading={sincronizando} onClick={sincronizar}>
-              Sincronizar perfiles y equipos
+              Sincronizar
             </GhostButton>
           ) : null}
           <GhostButton icon={ArrowLeft} onClick={() => nav("/mantenimiento")}>Volver</GhostButton>
@@ -390,16 +475,19 @@ export default function PreventivoPage() {
         </Container>
       </Main>
 
-      <ChecklistSheet open={Boolean(checklist)} ejecucionId={checklist?.id}
-        puedeLlenar={puedeLlenar(checklist)} puedeOmitir={puedeGestionar}
-        onClose={() => setChecklist(null)} onChanged={cargar} />
+      <ChecklistSheet open={Boolean(checklist)} ejecucionId={checklist?.id} scope={scope}
+        puedeLlenar={puedeLlenar([...data.ejecuciones, ...data.cerradas].find((e) => e.id === checklist?.id) || checklist)}
+        puedeOmitir={puedeGestionar}
+        onClose={() => setChecklist(null)} onChanged={cargar} onAbrirOt={(id) => abrirOt(id)} />
       <PlanSheet open={plan !== undefined} plan={plan} tipoNuevo={tipoNuevo}
         zonas={data.zonas} equipos={data.equipos} usuarios={data.usuarios}
         onClose={() => setPlan(undefined)} onSaved={() => { setPlan(undefined); cargar(); }} />
       <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios}
         onClose={() => setZona(undefined)} onSaved={() => { setZona(undefined); cargar(); }} />
-      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} acceso={ot} miId={miId}
-        onClose={() => setOtSel(null)} onChanged={() => { setOtSel(null); cargar(); }} />
+      <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} acceso={ot} miId={miId} scope={scope}
+        finalizar={otFinalizar}
+        onClose={() => setOtSel(null)} onChanged={() => { setOtSel(null); cargar(); }}
+        onAbrirChecklist={abrirChecklist} />
     </Shell>
   );
 }
@@ -414,5 +502,20 @@ const styles = {
   vacio: { color: theme.SLATE, fontWeight: 700, fontSize: theme.FS_SM },
   alertas: { background: theme.WARN_BG, border: `1px solid ${theme.WARN_BORDER}` },
   alertasTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, color: theme.TEXT },
-  alertasLista: { margin: "8px 0 0", paddingLeft: 18, color: theme.TEXT, fontWeight: 700, fontSize: theme.FS_SM, display: "grid", gap: 4 },
+  alertasLista: { marginTop: 8, display: "grid", gap: 4 },
+  alerta: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: 10,
+    textAlign: "left",
+    background: "none",
+    border: 0,
+    borderTop: `1px solid ${theme.WARN_BORDER}`,
+    padding: "8px 0",
+    cursor: "pointer",
+    color: theme.TEXT,
+    fontWeight: 700,
+    fontSize: theme.FS_SM,
+  },
+  alertaIr: { color: theme.ACCENT, fontWeight: 900, whiteSpace: "nowrap" },
 };
