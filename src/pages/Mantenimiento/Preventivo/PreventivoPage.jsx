@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { httpsCallable } from "firebase/functions";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowLeft, Bell, CalendarClock, ClipboardCheck, Cog, Building2, Lock, MapPin, Plus, Wrench, History, UserCheck,
+  ArrowLeft, Bell, RefreshCw, CalendarClock, ClipboardCheck, Cog, Building2, Lock, MapPin, Plus, Wrench, History, UserCheck,
 } from "lucide-react";
 import {
   Brand, Card, Chip, ChipsRow, Container, EmptyState, ErrorState, GhostButton, Hero, KpiCard, KpiGrid, Main,
   PrimaryButton, RowCard, SecondaryButton, Shell, Skeleton, Spinner, StatusPill, Topbar, useToast, theme,
 } from "../../../components/ui";
 import useCan from "../../../hooks/useCan";
+import { AuthCtx } from "../../../auth/AuthProvider";
+import { functions } from "../../../firebase";
 import useOtAccess from "../../../hooks/useOtAccess";
 import { useSupabaseAuth } from "../../../contexts/SupabaseAuthContext";
 import {
@@ -41,6 +44,8 @@ export default function PreventivoPage() {
   const { configurado, sessionReady, hasSession, scopeComplete, sesionPropia, usarMiUsuario, supabaseUser, loading: cargandoSesion, lastError } =
     useSupabaseAuth();
 
+  const { role } = useContext(AuthCtx) || {};
+  const [sincronizando, setSincronizando] = useState(false);
   const puedeGestionar = can("mantPlanesGestionar");
   const puedeEjecutar = can("mantChecklistEjecutar");
   const miId = supabaseUser?.id || null;
@@ -118,6 +123,26 @@ export default function PreventivoPage() {
   }, [data.ejecuciones]);
 
   const puedeLlenar = (e) => Boolean(e && (puedeEjecutar || e.asignado_id === miId || e.encargado_id === miId));
+
+  // Solo dev: copia perfiles (permisos/scope) y equipos de Firestore a Supabase.
+  async function sincronizar() {
+    setSincronizando(true);
+    try {
+      const p = await httpsCallable(functions, "perfilesSupabaseBackfill")({});
+      const e = await httpsCallable(functions, "equiposSupabaseBackfill")({});
+      const rp = p.data || {};
+      const re = e.data || {};
+      toast.success(
+        `Perfiles: ${rp.actualizados} actualizados (${rp.sinFila} aún sin entrar a Supabase). Equipos: ${re.copiados} de ${re.equipos}.`
+      );
+      if (rp.errores?.length) toast.warning(`Errores en perfiles: ${rp.errores.length}`);
+      cargar();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSincronizando(false);
+    }
+  }
 
   async function leerAlertas() {
     try {
@@ -349,6 +374,11 @@ export default function PreventivoPage() {
         <Brand icon={CalendarClock} title="Mantenimiento preventivo" subtitle="Infraestructura y equipos"
           onClick={() => nav("/mantenimiento")} />
         <Topbar.Right>
+          {role === "dev" ? (
+            <GhostButton icon={RefreshCw} loading={sincronizando} onClick={sincronizar}>
+              Sincronizar perfiles y equipos
+            </GhostButton>
+          ) : null}
           <GhostButton icon={ArrowLeft} onClick={() => nav("/mantenimiento")}>Volver</GhostButton>
         </Topbar.Right>
       </Topbar>

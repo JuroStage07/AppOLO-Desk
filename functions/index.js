@@ -1308,25 +1308,32 @@ exports.adminCreateUser = onCall({ region: "us-central1" }, async (req) => {
   }
 
   const auth = getAuth();
+  // Cuenta de acceso que ya existe SIN perfil (p. ej. entró con Google y el
+  // login la rechazó por no tener perfil): se le crea solo el perfil, sin
+  // tocar su contraseña. Si ya tiene perfil, es un duplicado real.
+  let existente = null;
   try {
-    await auth.getUserByEmail(input.email);
-    throw new HttpsError("already-exists", `Ya existe una cuenta con el correo ${input.email}.`);
+    existente = await auth.getUserByEmail(input.email);
   } catch (e) {
-    if (e instanceof HttpsError) throw e;
     if (e?.code !== "auth/user-not-found") throw e;
+  }
+  if (existente && (await db.doc(`profiles/${existente.uid}`).get()).exists) {
+    throw new HttpsError("already-exists", `Ya existe una cuenta con el correo ${input.email}.`);
   }
   const usernameRef = db.doc(`usernames/${input.username}`);
   if ((await usernameRef.get()).exists) {
     throw new HttpsError("already-exists", `El usuario "${input.username}" ya está en uso. Elegí otro.`);
   }
 
-  const tempPassword = generateTempPassword();
-  const created = await auth.createUser({
-    email: input.email,
-    password: tempPassword,
-    displayName: input.displayName,
-    emailVerified: false,
-  });
+  const tempPassword = existente ? null : generateTempPassword();
+  const created = existente
+    ? existente
+    : await auth.createUser({
+        email: input.email,
+        password: tempPassword,
+        displayName: input.displayName,
+        emailVerified: false,
+      });
   const createdBy = safe(caller.token?.email || me.email) || caller.uid;
 
   try {
@@ -1351,19 +1358,20 @@ exports.adminCreateUser = onCall({ region: "us-central1" }, async (req) => {
       updatedAt: FieldValue.serverTimestamp(),
       createdByUid: caller.uid,
       createdByEmail: createdBy,
-      source: "Desk:adminCreateUser",
+      source: existente ? "Desk:adminCreateUser:cuentaExistente" : "Desk:adminCreateUser",
     });
     batch.set(usernameRef, { uid: created.uid, username: input.username, createdAt: FieldValue.serverTimestamp() });
     await batch.commit();
   } catch (err) {
-    console.error("adminCreateUser: fallo el perfil, borro la cuenta", created.uid, err?.message);
-    await auth.deleteUser(created.uid).catch(() => {});
+    console.error("adminCreateUser: fallo el perfil", created.uid, err?.message);
+    // Solo se borra la cuenta si la creamos acá.
+    if (!existente) await auth.deleteUser(created.uid).catch(() => {});
     throw new HttpsError("internal", "No se pudo crear el perfil del usuario; no se creó nada.");
   }
 
   let emailSent = false;
   let emailError = null;
-  if (input.sendWelcomeEmail) {
+  if (input.sendWelcomeEmail && !existente) {
     try {
       const link = await auth.generatePasswordResetLink(input.email);
       await makeTransporter().sendMail({
@@ -1386,6 +1394,7 @@ exports.adminCreateUser = onCall({ region: "us-central1" }, async (req) => {
     email: input.email,
     username: input.username,
     tempPassword,
+    cuentaExistente: Boolean(existente),
     bodegaId: input.bodegaId,
     emailSent,
     emailError,

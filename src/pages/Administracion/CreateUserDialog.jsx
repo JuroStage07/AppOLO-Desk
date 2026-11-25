@@ -99,6 +99,13 @@ export default function CreateUserDialog({ open, catalog, onClose, onCreate, onC
               Se creó <strong>{result.email}</strong> (usuario <strong>{result.username}</strong>) con su almacén
               asignado.
             </div>
+            {result.cuentaExistente ? (
+              <div style={styles.hint}>
+                La cuenta de acceso ya existía (sin perfil): se le creó el perfil y conserva su forma de entrar
+                (Google o su contraseña actual). No se generó contraseña temporal.
+              </div>
+            ) : null}
+            {result.cuentaExistente ? null : (
             <div style={styles.passBox}>
               <div style={styles.passLabel}>Contraseña temporal (se muestra una sola vez)</div>
               <div style={styles.pass}>{result.tempPassword}</div>
@@ -106,6 +113,7 @@ export default function CreateUserDialog({ open, catalog, onClose, onCreate, onC
                 {copied ? "Copiado" : "Copiar correo y contraseña"}
               </Button>
             </div>
+            )}
             <div style={styles.hint}>
               {result.emailSent
                 ? "También se le envió un correo de bienvenida con un enlace para crear su propia contraseña."
