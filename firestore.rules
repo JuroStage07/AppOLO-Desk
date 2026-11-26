@@ -2261,8 +2261,12 @@ match /controlTerceros/{eventId} {
           'storagePath',
           'createdBy',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'bodegaId',
+          'bodegaNombre'
         ])
+        && (!('bodegaId' in request.resource.data) || request.resource.data.bodegaId is string)
+        && (!('bodegaNombre' in request.resource.data) || request.resource.data.bodegaNombre is string)
         && request.resource.data.tenantId is string
         && request.resource.data.company is string
         && request.resource.data.title is string
@@ -2314,6 +2318,31 @@ match /controlTerceros/{eventId} {
         && (!('categoryLower' in request.resource.data) || request.resource.data.categoryLower is string)
         && (!('description' in request.resource.data) || request.resource.data.description is string)
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+
+      // Reemplazo del PDF (mismo documento, nuevo archivo): solo cambian los datos del archivo.
+      allow update: if canUpdateDocumentacion()
+        && request.resource.data.diff(resource.data).changedKeys().hasOnly([
+          'url',
+          'storagePath',
+          'fileName',
+          'size',
+          'fileType',
+          'ext',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && request.resource.data.url is string
+        && request.resource.data.url.trim().size() > 0
+        && request.resource.data.storagePath is string
+        && request.resource.data.storagePath.matches('^documentacion/[^/]+/[^/]+/.+\\.pdf$')
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.trim().size() > 0
+        && request.resource.data.size is number
+        && request.resource.data.size >= 0
+        && request.resource.data.fileType == 'application/pdf'
+        && (!('ext' in request.resource.data) || request.resource.data.ext is string)
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedBy == request.auth.uid;
 
       allow delete: if canReadDocumentacion() && (
         isAdminRequester() || resource.data.createdBy == request.auth.uid
