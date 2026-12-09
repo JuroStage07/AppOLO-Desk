@@ -180,7 +180,7 @@ const RAW_AREAS = [
     theme: AREA_THEMES["servicios-generales"],
     tag: "Servicios",
     icon: <Sparkles size={18} strokeWidth={2} />,
-    anyPerms: ["serviciosGenerales", "pesajeTarimas", "boletasSalida", "boletasValidar"],
+    anyPerms: ["serviciosGenerales", "pesajeTarimas", "boletasSalida", "boletasValidar", "suministrosSolicitar", "suministrosAdmin", "suministrosCompras"],
     modules: [
       {
         label: "Órdenes de trabajo",
@@ -193,6 +193,7 @@ const RAW_AREAS = [
       },
       { label: "Validar ingreso", path: "/servicios-generales/validar-ingreso", requiredPerm: "serviciosGenerales" },
       { label: "Boletas de salida", path: "/servicios-generales/boletas-salida", anyPerms: ["boletasSalida", "boletasValidar"] },
+      { label: "Suministros", path: "/servicios-generales/suministros", anyPerms: ["suministrosSolicitar", "suministrosAdmin", "suministrosCompras"] },
       {
         label: "Pesaje tarimas",
         path: "/servicios-generales/pesaje-tarimas",

@@ -84,6 +84,7 @@ import ServiciosGeneralesOTCrear from "./pages/ServiciosGenerales/ServiciosGener
 import ServiciosGeneralesOTGestion from "./pages/ServiciosGenerales/ServiciosGeneralesOTGestion";
 import ValidarIngreso from "./pages/ServiciosGenerales/ValidarIngreso";
 import BoletasSalidaHome from "./pages/ServiciosGenerales/Boletas/BoletasSalidaHome";
+import SuministrosPage from "./pages/ServiciosGenerales/Suministros/SuministrosPage";
 import PesajeTarimas from "./pages/Zona Franca/PesajeTarimas";
 import RegistrarTarimas from "./pages/Zona Franca/RegistrarTarimas";
 import ConsultarTarimas from "./pages/Zona Franca/ConsultarTarimas";
@@ -521,6 +522,15 @@ export default function App() {
             element={
               <PrivateRoute>
                 <ValidarIngreso />
+              </PrivateRoute>
+            }
+          />
+
+          <Route
+            path="/servicios-generales/suministros"
+            element={
+              <PrivateRoute>
+                <SuministrosPage />
               </PrivateRoute>
             }
           />

@@ -113,7 +113,10 @@ service cloud.firestore {
           'heAprobar',
           'heUsuarios',
           'heExportar',
-          'mrpMovil'
+          'mrpMovil',
+          'suministrosSolicitar',
+          'suministrosAdmin',
+          'suministrosCompras'
         ])
         && (!('despacho' in permisos) || permisos.despacho is bool)
         && (!('saludOcupacional' in permisos) || permisos.saludOcupacional is bool)

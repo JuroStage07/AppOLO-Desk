@@ -2,6 +2,7 @@ import React, { useContext, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  Boxes,
   ClipboardList,
   FileOutput,
   Lock,
@@ -69,6 +70,15 @@ export default function ServiciosGenerales() {
         anyPerms: ["boletasSalida", "boletasValidar"],
         icon: FileOutput,
         tag: "Salida",
+      },
+      {
+        key: "suministros",
+        title: "Suministros",
+        desc: "Pedí suministros desde el maestro; inventario consolida, compra (con lectura de la hoja por foto), recibe y entrega.",
+        path: "/servicios-generales/suministros",
+        anyPerms: ["suministrosSolicitar", "suministrosAdmin", "suministrosCompras"],
+        icon: Boxes,
+        tag: "Inventario",
       },
     ],
     []

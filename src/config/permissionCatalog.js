@@ -226,6 +226,37 @@ export const PERMISSION_CATALOG = [
     ],
   },
   {
+    // Inventario de suministros (Supabase). La base aplica lo mismo con
+    // sum_puede() (supabase/migrations/20261209_suministros.sql). Mantener en espejo.
+    key: "suministros",
+    label: "Inventario de suministros",
+    group: "Servicios",
+    fullKey: null,
+    actions: [
+      {
+        key: "suministrosSolicitar",
+        label: "Hacer solicitudes de suministros",
+        apps: AMBAS,
+        impliedBy: ["suministrosAdmin"],
+        desc: "Coordinadores: arman su lista desde el maestro (o agregan artículos nuevos) y la envían.",
+      },
+      {
+        key: "suministrosAdmin",
+        label: "Administrar inventario de suministros",
+        apps: AMBAS,
+        impliedBy: [],
+        desc: "Maestro de artículos, existencias, consolidar órdenes, validar recepciones y entregar.",
+      },
+      {
+        key: "suministrosCompras",
+        label: "Compras de suministros",
+        apps: AMBAS,
+        impliedBy: ["suministrosAdmin"],
+        desc: "Recibe la lista de compra, la imprime y reporta lo comprado (a mano o con foto).",
+      },
+    ],
+  },
+  {
     key: "pesaje",
     label: "Pesaje de tarimas",
     group: "Servicios",
