@@ -3,7 +3,7 @@ import { httpsCallable } from "firebase/functions";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, Bell, RefreshCw, CalendarClock, ClipboardCheck, Cog, Building2, Lock, MapPin, Plus, Wrench, History, UserCheck,
-  BarChart3, Columns3, List,
+  BarChart3, Columns3, List, Users,
 } from "lucide-react";
 import {
   Brand, Card, Chip, ChipsRow, Container, EmptyState, ErrorState, GhostButton, Hero, KpiCard, KpiGrid, Main,
@@ -25,12 +25,14 @@ import ZonaSheet from "./ZonaSheet";
 import OtSheet from "./OtSheet";
 import OtTablero from "./OtTablero";
 import AnalisisPanel from "./AnalisisPanel";
+import EquipoPanel from "./EquipoPanel";
 
 const TABS = [
   { key: "hacer", label: "Por hacer", icon: ClipboardCheck },
   { key: "planes", label: "Planes", icon: CalendarClock },
   { key: "zonas", label: "Zonas", icon: MapPin },
   { key: "ots", label: "OTs", icon: Wrench },
+  { key: "equipo", label: "Equipo", icon: Users },
   { key: "analisis", label: "Análisis", icon: BarChart3 },
   { key: "historial", label: "Historial", icon: History },
 ];
@@ -121,7 +123,8 @@ export default function PreventivoPage() {
   }, [listo, cargar]);
 
   // Nombres de todos (alguien asignado antes puede no ser de mantenimiento);
-  // para asignar solo se ofrece el personal de mantenimiento (data.usuarios).
+  // para asignar se ofrece el equipo de mantenimiento (data.usuarios) y, con
+  // «+ Otra persona», toda la bodega (data.todos).
   const nombre = useCallback((id) => data.todos.find((u) => u.id === id)?.nombre || "", [data.todos]);
 
   const abrirOt = useCallback(
@@ -253,7 +256,10 @@ export default function PreventivoPage() {
               const c = cuandoToca(e.fecha_programada);
               const total = e.items?.length || 0;
               const hechas = e.items?.filter((i) => i.resultado !== "pendiente").length || 0;
-              const quien = [e.asignado_id && `Le toca: ${nombre(e.asignado_id)}`, e.encargado_id && `Encargado: ${nombre(e.encargado_id)}`]
+              const quien = [
+                e.asignado_id && `Le toca: ${nombre(e.asignado_id)}${e.cubre_a ? ` (cubre a ${nombre(e.cubre_a)})` : ""}`,
+                e.encargado_id && `Encargado: ${nombre(e.encargado_id)}`,
+              ]
                 .filter(Boolean).join(" · ");
               return (
                 <RowCard key={e.id}
@@ -451,6 +457,7 @@ export default function PreventivoPage() {
             )}
           </div>
         ) : null}
+        {tab === "equipo" ? <EquipoPanel usuarios={data.usuarios} todos={data.todos} onChanged={cargar} /> : null}
         {tab === "analisis" ? <AnalisisPanel /> : null}
         {tab === "historial" ? <Historial /> : null}
       </div>
@@ -484,9 +491,9 @@ export default function PreventivoPage() {
         puedeOmitir={puedeGestionar}
         onClose={() => setChecklist(null)} onChanged={cargar} onAbrirOt={(id) => abrirOt(id)} />
       <PlanSheet open={plan !== undefined} plan={plan} tipoNuevo={tipoNuevo}
-        zonas={data.zonas} equipos={data.equipos} usuarios={data.usuarios} puedeBorrar={puedeBorrar}
+        zonas={data.zonas} equipos={data.equipos} usuarios={data.usuarios} todos={data.todos} puedeBorrar={puedeBorrar}
         onClose={() => setPlan(undefined)} onSaved={() => { setPlan(undefined); cargar(); }} />
-      <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios} puedeBorrar={puedeBorrar}
+      <ZonaSheet open={zona !== undefined} zona={zona} usuarios={data.usuarios} todos={data.todos} puedeBorrar={puedeBorrar}
         onClose={() => setZona(undefined)} onSaved={() => { setZona(undefined); cargar(); }} />
       <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} todos={data.todos} acceso={accesoOt} miId={miId} scope={scope}
         finalizar={otFinalizar}

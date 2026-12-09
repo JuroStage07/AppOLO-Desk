@@ -134,8 +134,42 @@ export function listarOts({ abiertas = true, limit = 200 } = {}) {
 export const listarAlertas = () =>
   run(db().from("mant_alertas").select("*").is("leida_at", null).order("created_at", { ascending: false }).limit(50));
 
-/** Personal de mantenimiento de la bodega (o todos con `todos`). */
+/**
+ * Personal para asignar: el equipo de mantenimiento de la bodega (o, si no hay
+ * equipo configurado, quienes tienen permisos de mantenimiento). Con `todos`,
+ * toda la bodega más el equipo. Trae `equipo_rol` y la ausencia de hoy.
+ */
 export const usuariosBodega = (todos = false) => run(db().rpc("mant_usuarios_bodega", { p_todos: todos }));
+
+// ─── Equipo de mantenimiento y ausencias ────────────────────────────────────
+
+export const MOTIVO_AUSENCIA = {
+  vacaciones: "Vacaciones",
+  incapacidad: "Incapacidad",
+  permiso: "Permiso",
+  otro: "Otro",
+};
+
+/** { puedeEditar, personal: [...], ausencias: [...] } de la bodega actual. */
+export const equipoEstado = () => run(db().rpc("mant_equipo_estado"));
+
+/** Agrega, cambia de rol o (activo = false) quita a alguien del equipo. */
+export const guardarPersonal = ({ usuarioId, rol, todas = true, activo = true }) =>
+  run(db().rpc("mant_personal_guardar", { p_usuario: usuarioId, p_rol: rol, p_todas: todas, p_activo: activo }));
+
+/** Registra o edita una ausencia; devuelve cuántos checklists y OTs pasaron al suplente. */
+export const guardarAusencia = (a) => run(db().rpc("mant_ausencia_guardar", { p: a }));
+
+export const anularAusencia = (id) => run(db().rpc("mant_ausencia_anular", { p_id: id }));
+
+/** Texto para mostrar a una persona en listas: "Henry · Jefe · Vacaciones hasta 15/12". */
+export function etiquetaPersona(u) {
+  if (!u) return "";
+  const partes = [u.nombre];
+  if (u.equipo_rol === "jefe") partes.push("Jefe");
+  if (u.ausente_hasta) partes.push(`${MOTIVO_AUSENCIA[u.ausencia_motivo] || "Ausente"} hasta ${fechaCorta(u.ausente_hasta)}`);
+  return partes.join(" · ");
+}
 
 /** Duración por tarea (OTs finalizadas y checklists cerrados) desde una fecha. */
 export const analisis = (desde) => run(db().rpc("mant_analisis", desde ? { p_desde: desde } : {}));

@@ -10,6 +10,7 @@ import {
   theme,
 } from "../../../components/ui";
 import { FRECUENCIAS, guardarPlan, hoyCR } from "../../../services/mantenimiento/preventivoApi";
+import PersonaSelect from "./PersonaSelect";
 
 const SUGERENCIAS_INFRA = [
   "Revisar los racks",
@@ -73,7 +74,7 @@ function desdePlan(p) {
  * cuántos días de aviso y a quién le toca. Los cambios de líneas aplican desde
  * el próximo checklist.
  */
-export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", zonas, equipos, usuarios, puedeBorrar = false, onClose, onSaved }) {
+export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", zonas, equipos, usuarios, todos = [], puedeBorrar = false, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => vacio(tipoNuevo));
   const [nuevaLinea, setNuevaLinea] = useState("");
@@ -188,17 +189,12 @@ export default function PlanSheet({ open, plan, tipoNuevo = "infraestructura", z
         </div>
 
         <div style={styles.grid2}>
-          <Field label="Le toca a" hint="Personal de mantenimiento. Recibe el aviso y llena el checklist.">
-            <Field.Select value={f.asignadoId} onChange={(e) => set("asignadoId", e.target.value)}>
-              <option value="">Sin asignar</option>
-              {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-            </Field.Select>
+          <Field label="Le toca a" hint="Equipo de mantenimiento. Si está ausente, le llega a su suplente o al jefe.">
+            <PersonaSelect value={f.asignadoId} onChange={(v) => set("asignadoId", v)} usuarios={usuarios} todos={todos} />
           </Field>
           <Field label="Encargado del área" hint="Si lo dejás vacío, usa el de la zona/equipo.">
-            <Field.Select value={f.encargadoId} onChange={(e) => set("encargadoId", e.target.value)}>
-              <option value="">El de la zona / equipo</option>
-              {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-            </Field.Select>
+            <PersonaSelect value={f.encargadoId} onChange={(v) => set("encargadoId", v)} usuarios={usuarios} todos={todos}
+              vacio="El de la zona / equipo" />
           </Field>
         </div>
 

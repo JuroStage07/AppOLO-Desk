@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, ClipboardCheck, Eye, Play, Users, XOctagon } from "lucide-react";
+import { Camera, CheckCircle2, ClipboardCheck, Eye, Play, UserPlus, Users, XOctagon } from "lucide-react";
 import {
   Sheet,
   Field,
   PrimaryButton,
   SecondaryButton,
+  GhostButton,
   StatusPill,
   useToast,
   theme,
@@ -13,6 +14,7 @@ import {
   ESTADO_OT,
   asignarOt,
   cambiarEstadoOt,
+  etiquetaPersona,
   fechaCorta,
   subirFoto,
 } from "../../../services/mantenimiento/preventivoApi";
@@ -49,6 +51,7 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
   const [responsables, setResponsables] = useState([]);
   const [prioridad, setPrioridad] = useState("media");
   const [busca, setBusca] = useState("");
+  const [verTodos, setVerTodos] = useState(false);
   const [modo, setModo] = useState(null); // null | "anular" | "finalizar"
   const [foto, setFoto] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -57,6 +60,7 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
     if (!open || !ot) return;
     setNota("");
     setBusca("");
+    setVerTodos(false);
     setFoto(null);
     setModo(finalizar ? "finalizar" : null);
     setResponsables(ot.responsables || []);
@@ -65,10 +69,15 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
 
   const usuariosFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const lista = q ? usuarios.filter((u) => (u.nombre || "").toLowerCase().includes(q)) : usuarios;
+    // Equipo de mantenimiento; con «+ Agregar a otra persona», toda la bodega.
+    // Los ya elegidos aparecen siempre aunque no sean del equipo.
+    const base = verTodos ? todos : usuarios;
+    const extra = todos.filter((u) => responsables.includes(u.id) && !base.some((b) => b.id === u.id));
+    const todosLista = [...base, ...extra];
+    const lista = q ? todosLista.filter((u) => (u.nombre || "").toLowerCase().includes(q)) : todosLista;
     // Los ya elegidos primero.
     return [...lista].sort((a, b) => Number(responsables.includes(b.id)) - Number(responsables.includes(a.id)));
-  }, [usuarios, busca, responsables]);
+  }, [usuarios, todos, verTodos, busca, responsables]);
 
   if (!ot) return null;
   const abierta = ["solicitada", "en_proceso", "en_revision"].includes(ot.estado);
@@ -150,26 +159,44 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
         {ot.notas ? <div style={styles.notas}><strong>Notas:</strong> {ot.notas}</div> : null}
         {ot.anulada_motivo ? <div style={styles.notas}><strong>Anulada:</strong> {ot.anulada_motivo}</div> : null}
 
+        {(ot.cubre || []).length ? (
+          <Dato label="Cobertura"
+            value={(ot.cubre || []).map((c) => `${nombre(c.a)} cubre a ${nombre(c.de)}`).join(" · ")} />
+        ) : null}
+
         {abierta && acceso.gestionar && !modo ? (
           <>
-            <Field label={`Responsables (${responsables.length})`} hint="Personal de mantenimiento. Reciben un aviso.">
+            <Field label={`Responsables (${responsables.length})`}
+              hint="Equipo de mantenimiento. Reciben un aviso y el jefe de mantenimiento recibe copia.">
               <Field.Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar persona…" />
             </Field>
             <div style={styles.personas}>
-              {usuariosFiltrados.map((u) => (
-                <label key={u.id} style={styles.persona}>
-                  <input
-                    type="checkbox"
-                    checked={responsables.includes(u.id)}
-                    onChange={(e) =>
-                      setResponsables((r) => (e.target.checked ? [...r, u.id] : r.filter((x) => x !== u.id)))
-                    }
-                  />
-                  {u.nombre}
-                </label>
-              ))}
+              {usuariosFiltrados.map((u) => {
+                const marcado = responsables.includes(u.id);
+                // Ausente: no se le puede asignar (si ya estaba, se puede quitar).
+                const bloqueado = Boolean(u.ausente_hasta) && !marcado;
+                return (
+                  <label key={u.id} style={{ ...styles.persona, ...(bloqueado ? styles.personaAusente : null) }}
+                    title={bloqueado ? "Está ausente: asigná a su suplente u otra persona." : undefined}>
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      disabled={bloqueado}
+                      onChange={(e) =>
+                        setResponsables((r) => (e.target.checked ? [...r, u.id] : r.filter((x) => x !== u.id)))
+                      }
+                    />
+                    {etiquetaPersona(u)}
+                  </label>
+                );
+              })}
               {!usuariosFiltrados.length ? <span style={styles.meta}>Sin coincidencias.</span> : null}
             </div>
+            {todos.length > usuarios.length ? (
+              <GhostButton size="sm" icon={verTodos ? Users : UserPlus} onClick={() => setVerTodos((v) => !v)}>
+                {verTodos ? "Ver solo el equipo de mantenimiento" : "+ Agregar a otra persona"}
+              </GhostButton>
+            ) : null}
             <Field label="Prioridad">
               <Field.Select value={prioridad} onChange={(e) => setPrioridad(e.target.value)}>
                 <option value="alta">Alta</option>
@@ -294,6 +321,7 @@ const styles = {
     borderRadius: theme.RADIUS_MD,
     padding: 6,
   },
+  personaAusente: { opacity: 0.55, cursor: "not-allowed" },
   persona: {
     display: "flex",
     alignItems: "center",

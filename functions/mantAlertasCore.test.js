@@ -36,3 +36,11 @@ test("un push por token", () => {
   expect(m).toHaveLength(2);
   expect(m[0]).toMatchObject({ to: "ExponentPushToken[a]", title: "Mantenimiento preventivo para hoy" });
 });
+
+test("copias al jefe y coberturas tienen título propio", () => {
+  expect(notificacionDesdeAlerta({ ...ALERTA, tipo: "jefe_ot_asignada", ejecucion_id: null, ot_id: "o1" }, "j").data.title)
+    .toBe("Mantenimiento: OT asignada");
+  expect(notificacionDesdeAlerta({ ...ALERTA, tipo: "cobertura" }, "s").data.title).toBe("Cubrís a un compañero");
+  const aus = notificacionDesdeAlerta({ ...ALERTA, tipo: "jefe_ausencia", ejecucion_id: null, ot_id: null }, "j");
+  expect(aus.data.actionPath).toBe("/mantenimiento/preventivo");
+});

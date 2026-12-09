@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { Sheet, Field, PrimaryButton, SecondaryButton, useToast, theme } from "../../../components/ui";
 import { guardarZona } from "../../../services/mantenimiento/preventivoApi";
+import PersonaSelect from "./PersonaSelect";
 
 /** Crear / editar una zona de infraestructura (ej.: "Zona 1 · Mezzanine"). */
-export default function ZonaSheet({ open, zona, usuarios, puedeBorrar = false, onClose, onSaved }) {
+export default function ZonaSheet({ open, zona, usuarios, todos = [], puedeBorrar = false, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState({ nombre: "", descripcion: "", encargadoId: "", activo: true });
   const [guardando, setGuardando] = useState(false);
@@ -45,10 +46,8 @@ export default function ZonaSheet({ open, zona, usuarios, puedeBorrar = false, o
             onChange={(e) => setF({ ...f, descripcion: e.target.value })} />
         </Field>
         <Field label="Encargado del área" hint="Recibe los avisos de todos los planes de esta zona.">
-          <Field.Select value={f.encargadoId} onChange={(e) => setF({ ...f, encargadoId: e.target.value })}>
-            <option value="">Sin encargado</option>
-            {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-          </Field.Select>
+          <PersonaSelect value={f.encargadoId} onChange={(v) => setF({ ...f, encargadoId: v })}
+            usuarios={usuarios} todos={todos} vacio="Sin encargado" />
         </Field>
         {zona && (puedeBorrar || !zona.activo) ? (
           <label style={styles.check}>

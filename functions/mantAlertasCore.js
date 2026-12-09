@@ -16,6 +16,13 @@ const TITULOS = {
   preventivo_vencido: "Mantenimiento preventivo vencido",
   ot_creada: "Nueva OT de mantenimiento",
   ot_asignada: "Te asignaron una OT",
+  cobertura: "Cubrís a un compañero",
+  // Copias al jefe de mantenimiento (tipo = "jefe_" + tipo original).
+  jefe_ot_creada: "Mantenimiento: nueva OT",
+  jefe_ot_asignada: "Mantenimiento: OT asignada",
+  jefe_cobertura: "Mantenimiento: cobertura",
+  jefe_preventivo_vencido: "Mantenimiento: preventivo vencido",
+  jefe_ausencia: "Mantenimiento: ausencia registrada",
 };
 
 /**
