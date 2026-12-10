@@ -1296,6 +1296,7 @@ allow create: if authed()
           'marca',
           'propiedad',
           'responsable',
+          'revisionDiaria',
           'suplente',
           'tenantId',
           'uid',
@@ -1306,7 +1307,9 @@ allow create: if authed()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.updatedAt is timestamp
         && request.resource.data.checklistD is bool
-        && request.resource.data.checklistD == false
+        // Sin revisión diaria (aire acondicionado, extintor…) nace "al día"; el resto, pendiente.
+        && (!('revisionDiaria' in request.resource.data) || request.resource.data.revisionDiaria is bool)
+        && request.resource.data.checklistD == (request.resource.data.get('revisionDiaria', true) == false)
         && request.resource.data.checklistD_hasFallas is bool
         && request.resource.data.checklistD_hasFallas == false
         && request.resource.data.checklistD_fallas is list
@@ -1319,7 +1322,8 @@ allow create: if authed()
         && request.resource.data.equipo is string
         && request.resource.data.equipo.trim().size() > 0
         && request.resource.data.familia is string
-        && request.resource.data.familia in ['Montacargas','Apilador','Carretilla']
+        && request.resource.data.familia.trim().size() >= 2
+        && request.resource.data.familia.size() <= 60
         && request.resource.data.marca is string
         && request.resource.data.propiedad is string
         && request.resource.data.responsable is string
@@ -1333,6 +1337,8 @@ allow create: if authed()
         && sameTenantCompanyData(request.resource.data)
         && request.resource.data.diff(resource.data).changedKeys().hasOnly([
           'equipo',
+          'familia',
+          'revisionDiaria',
           'responsable',
           'suplente',
           'estado',
@@ -1349,6 +1355,9 @@ allow create: if authed()
           'updatedAt'
         ])
         && (!('estado' in request.resource.data) || request.resource.data.estado in ['Activo','Inactivo','Mantenimiento'])
+        && (!('familia' in request.resource.data) || (request.resource.data.familia is string
+              && request.resource.data.familia.trim().size() >= 2 && request.resource.data.familia.size() <= 60))
+        && (!('revisionDiaria' in request.resource.data) || request.resource.data.revisionDiaria is bool)
         && validBodegaData(request.resource.data)
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
 

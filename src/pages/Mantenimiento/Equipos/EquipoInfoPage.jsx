@@ -35,9 +35,8 @@ import {
   QrCode,
 } from "lucide-react";
 
-import ApiladorPng from "../../../assets/equipos/apilador_icon.png";
-import CarretillaPng from "../../../assets/equipos/carretilla_icon.png";
-import MontacargasPng from "../../../assets/equipos/montacargas_icon.png";
+import EquipoIcono from "./EquipoIcono";
+import { FAMILIAS_SUGERIDAS, limpiarFamilia, llevaRevisionDiaria } from "./equipoFamilia";
 import { ACCENT } from "../../../styles/theme";
 
 function safe(v) {
@@ -46,13 +45,6 @@ function safe(v) {
 function val(v) {
   const s = safe(v);
   return s ? s : "—";
-}
-function getEquipoIcon(familia) {
-  const f = safe(familia).toLowerCase();
-  if (f.includes("apilador")) return ApiladorPng;
-  if (f.includes("montacargas")) return MontacargasPng;
-  if (f.includes("carretilla")) return CarretillaPng;
-  return CarretillaPng;
 }
 function toLocale(ts) {
   const d = ts?.toDate?.();
@@ -134,6 +126,8 @@ export default function EquipoInfoPage() {
   const [editNombre, setEditNombre] = useState("");
   const [editResponsable, setEditResponsable] = useState("");
   const [editSuplente, setEditSuplente] = useState("");
+  const [editFamilia, setEditFamilia] = useState("");
+  const [editRevision, setEditRevision] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // QR / envío
@@ -224,8 +218,9 @@ export default function EquipoInfoPage() {
     return () => style.remove();
   }, []);
 
-  const revisionTone = equipo?.checklistD === false ? "warn" : "ok";
-  const revisionTxt = equipo?.checklistD === false ? "Pendiente" : "Al día";
+  const sinRevision = !llevaRevisionDiaria(equipo);
+  const revisionTone = sinRevision ? "neutral" : equipo?.checklistD === false ? "warn" : "ok";
+  const revisionTxt = sinRevision ? "sin revisión diaria (Preventivo)" : equipo?.checklistD === false ? "Pendiente" : "Al día";
 
   const openModal = async (key) => {
     setModalKey(key);
@@ -269,7 +264,8 @@ export default function EquipoInfoPage() {
 
     if (modalKey === "control") {
       return [
-        ["Checklist diaria pendiente", equipo.checklistD === false ? "Sí" : "No"],
+        ["Lleva revisión diaria", llevaRevisionDiaria(equipo) ? "Sí" : "No (se controla en Preventivo)"],
+        ["Checklist diaria pendiente", !llevaRevisionDiaria(equipo) ? "No aplica" : equipo.checklistD === false ? "Sí" : "No"],
         ["Última actualización", toLocale(equipo.updatedAt)],
         ["Creado", toLocale(equipo.createdAt)],
       ];
@@ -419,6 +415,8 @@ export default function EquipoInfoPage() {
     setEditNombre(equipo?.equipo ?? "");
     setEditResponsable(equipo?.responsable ?? "");
     setEditSuplente(equipo?.suplente ?? "");
+    setEditFamilia(equipo?.familia ?? "");
+    setEditRevision(llevaRevisionDiaria(equipo));
     setEditOpen(true);
   };
 
@@ -513,6 +511,12 @@ export default function EquipoInfoPage() {
       toast.warning("El campo Nombre no puede quedar vacío.");
       return;
     }
+    const familia = limpiarFamilia(editFamilia);
+    if (familia.length < 2) {
+      toast.warning("Indicá la familia del equipo.");
+      return;
+    }
+    const cambiaRevision = editRevision !== llevaRevisionDiaria(equipo);
 
     setSavingEdit(true);
     try {
@@ -520,6 +524,9 @@ export default function EquipoInfoPage() {
         equipo: nombre,
         responsable: resp,
         suplente: supl,
+        ...(familia !== equipo?.familia ? { familia } : {}),
+        // Al quitar la revisión diaria queda "al día"; al ponerla, entra pendiente.
+        ...(cambiaRevision ? { revisionDiaria: editRevision, checklistD: !editRevision } : {}),
         updatedAt: serverTimestamp(),
       });
       setEditOpen(false);
@@ -584,11 +591,7 @@ export default function EquipoInfoPage() {
                 <div style={ui.heroAccent} aria-hidden />
                 <div style={ui.heroTop}>
                   <div style={ui.iconCircle}>
-                    <img
-                      src={getEquipoIcon(familia)}
-                      alt=""
-                      style={ui.iconImg}
-                    />
+                    <EquipoIcono familia={familia} imgStyle={ui.iconImg} />
                   </div>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -888,6 +891,32 @@ export default function EquipoInfoPage() {
                   placeholder="Ej: Ana Gómez"
                 />
               </div>
+
+              <div>
+                <div style={ui.inputLabel}>Familia</div>
+                <input
+                  value={editFamilia}
+                  list="familias-equipo-edit"
+                  onChange={(e) => setEditFamilia(e.target.value)}
+                  style={ui.input}
+                  placeholder="Ej: Aire acondicionado"
+                />
+                <datalist id="familias-equipo-edit">
+                  {FAMILIAS_SUGERIDAS.map((f) => <option key={f} value={f} />)}
+                </datalist>
+              </div>
+
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 700, cursor: "pointer" }}>
+                <input type="checkbox" checked={editRevision} onChange={(e) => setEditRevision(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>
+                  Lleva revisión diaria del operador
+                  <span style={{ display: "block", fontWeight: 500, fontSize: 12, opacity: 0.75 }}>
+                    {editRevision
+                      ? "Aparece en «Revisión de equipos» de la app y en el reporte de pendientes."
+                      : "No entra al checklist diario; se controla con un plan de Mantenimiento preventivo."}
+                  </span>
+                </span>
+              </label>
             </div>
 
             <button

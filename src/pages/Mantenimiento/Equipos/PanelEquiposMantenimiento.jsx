@@ -24,21 +24,11 @@ import { buildScopeFields, filterEquiposByScope } from "../../../utils/dataScope
 import { Brand, GhostButton, Topbar } from "../../../components/ui";
 import { ACCENT, ACCENT_SOFT } from "../../../styles/theme";
 
-// 👇 Ajustá rutas reales de tus imágenes
-import ApiladorPng from "../../../assets/equipos/apilador_icon.png";
-import CarretillaPng from "../../../assets/equipos/carretilla_icon.png";
-import MontacargasPng from "../../../assets/equipos/montacargas_icon.png";
+import EquipoIcono from "./EquipoIcono";
+import { familiasParaSugerir, limpiarFamilia, llevaRevisionDiaria, revisionPorDefecto } from "./equipoFamilia";
 
 function safe(v) {
     return String(v ?? "").trim();
-}
-
-function getEquipoIcon(familia) {
-    const f = safe(familia).toLowerCase();
-    if (f.includes("apilador")) return ApiladorPng;
-    if (f.includes("montacargas")) return MontacargasPng;
-    if (f.includes("carretilla")) return CarretillaPng;
-    return CarretillaPng;
 }
 
 export default function PanelEquiposMantenimiento() {
@@ -58,6 +48,8 @@ export default function PanelEquiposMantenimiento() {
     const [fCodigo, setFCodigo] = useState("");
     const [fEquipo, setFEquipo] = useState("");
     const [fFamilia, setFFamilia] = useState("");
+    const [fRevision, setFRevision] = useState(true);
+    const [fRevisionTocada, setFRevisionTocada] = useState(false);
     const [fMarca, setFMarca] = useState("n/a");
     const [fPropiedad, setFPropiedad] = useState("Propio");
     const [fResponsable, setFResponsable] = useState("");
@@ -143,8 +135,10 @@ export default function PanelEquiposMantenimiento() {
             })
             // ✅ filtro por revisión diaria (checklistD === false => pendiente)
             .filter((e) => {
-                const pendiente = e.checklistD !== true;
                 if (revisionFiltro === "Todas") return true;
+                if (revisionFiltro === "Sin revisión diaria") return !llevaRevisionDiaria(e);
+                if (!llevaRevisionDiaria(e)) return false;
+                const pendiente = e.checklistD !== true;
                 if (revisionFiltro === "Pendientes") return pendiente;
                 if (revisionFiltro === "Al día") return !pendiente;
                 return true;
@@ -168,11 +162,11 @@ export default function PanelEquiposMantenimiento() {
     }, [equipos, estadoFiltro, revisionFiltro, familiaActiva]);
 
     const pendientesEnVista = useMemo(
-        () => equiposFiltrados.filter((e) => e.checklistD !== true).length,
+        () => equiposFiltrados.filter((e) => llevaRevisionDiaria(e) && e.checklistD !== true).length,
         [equiposFiltrados]
     );
     const alDiaEnVista = useMemo(
-        () => equiposFiltrados.filter((e) => e.checklistD === true).length,
+        () => equiposFiltrados.filter((e) => llevaRevisionDiaria(e) && e.checklistD === true).length,
         [equiposFiltrados]
     );
 
@@ -192,6 +186,8 @@ export default function PanelEquiposMantenimiento() {
         setFCodigo("");
         setFEquipo("");
         setFFamilia("");
+        setFRevision(true);
+        setFRevisionTocada(false);
         setFMarca("n/a");
         setFPropiedad("Propio");
         setFResponsable("");
@@ -222,8 +218,10 @@ export default function PanelEquiposMantenimiento() {
             return;
         }
 
+        const familia = limpiarFamilia(fFamilia);
         const payload = {
-            checklistD: false,
+            // Sin revisión diaria: queda "al día" y los procesos automáticos no lo reinician.
+            checklistD: !fRevision,
             checklistD_fallas: [],
             checklistD_hasFallas: false,
             checklistD_lastAt: null,
@@ -233,7 +231,8 @@ export default function PanelEquiposMantenimiento() {
             estado: safe(fEstado) || "Activo",
             fallaActiva: false,
             fallaUpdatedAt: null,
-            familia: safe(fFamilia),
+            familia,
+            revisionDiaria: Boolean(fRevision),
             marca: safe(fMarca) || "n/a",
             propiedad: safe(fPropiedad) || "Propio",
             responsable: safe(fResponsable),
@@ -394,7 +393,7 @@ export default function PanelEquiposMantenimiento() {
                                 <div style={ui.field}>
                                     <div style={ui.label}>Revisión diaria</div>
                                     <div style={ui.chipsRow}>
-                                        {["Todas", "Pendientes", "Al día"].map((opt) => {
+                                        {["Todas", "Pendientes", "Al día", "Sin revisión diaria"].map((opt) => {
                                             const active = opt === revisionFiltro;
                                             return (
                                                 <button
@@ -497,7 +496,8 @@ export default function PanelEquiposMantenimiento() {
                         {!loading &&
                             equiposFiltrados.map((e) => {
                             const fallaActiva = e.fallaActiva === true;
-                            const pendiente = e.checklistD !== true;
+                            const sinRevision = !llevaRevisionDiaria(e);
+                            const pendiente = !sinRevision && e.checklistD !== true;
 
                             const estadoRaw = safe(e.estado);
                             const estado = estadoRaw.toLowerCase();
@@ -580,11 +580,7 @@ export default function PanelEquiposMantenimiento() {
                                                   : {}),
                                         }}
                                     >
-                                        <img
-                                            src={getEquipoIcon(e.familia)}
-                                            alt=""
-                                            style={ui.iconImg}
-                                        />
+                                        <EquipoIcono familia={e.familia} imgStyle={ui.iconImg} />
                                     </div>
 
                                     <div style={ui.cardTitle} title={safe(e.equipo) || "Equipo"}>
@@ -602,9 +598,13 @@ export default function PanelEquiposMantenimiento() {
                                     <div style={ui.cardSub}>{safe(e.familia) || "-"}</div>
 
                                     <div style={ui.pillsWrap}>
-                                        <div style={{ ...ui.pill, ...(pendiente ? ui.pillWarn : ui.pillOk) }}>
-                                            {pendiente ? "Pendiente" : "Al día"}
-                                        </div>
+                                        {sinRevision ? (
+                                            <div style={ui.pill}>Preventivo</div>
+                                        ) : (
+                                            <div style={{ ...ui.pill, ...(pendiente ? ui.pillWarn : ui.pillOk) }}>
+                                                {pendiente ? "Pendiente" : "Al día"}
+                                            </div>
+                                        )}
 
                                         <div style={{ ...ui.pill, ...estadoPillStyle }}>
                                             {estadoPillText}
@@ -653,12 +653,37 @@ export default function PanelEquiposMantenimiento() {
                                 </div>
                                 <div style={modal.field}>
                                     <div style={modal.label}>Familia *</div>
-                                    <select value={fFamilia} onChange={(e) => setFFamilia(e.target.value)} style={modal.input}>
-                                        <option value="">Seleccionar…</option>
-                                        <option value="Montacargas">Montacargas</option>
-                                        <option value="Apilador">Apilador</option>
-                                        <option value="Carretilla">Carretilla</option>
-                                    </select>
+                                    <input
+                                        value={fFamilia}
+                                        list="familias-equipo"
+                                        onChange={(e) => {
+                                            setFFamilia(e.target.value);
+                                            if (!fRevisionTocada) setFRevision(revisionPorDefecto(e.target.value));
+                                        }}
+                                        style={modal.input}
+                                        placeholder="Elegí o escribí: Aire acondicionado, Extintor…"
+                                    />
+                                    <datalist id="familias-equipo">
+                                        {familiasParaSugerir(equipos).map((f) => <option key={f} value={f} />)}
+                                    </datalist>
+                                </div>
+                                <div style={{ ...modal.field, gridColumn: "1 / -1" }}>
+                                    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 700, cursor: "pointer" }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={fRevision}
+                                            onChange={(e) => { setFRevision(e.target.checked); setFRevisionTocada(true); }}
+                                            style={{ marginTop: 3 }}
+                                        />
+                                        <span>
+                                            Lleva revisión diaria del operador
+                                            <span style={{ display: "block", fontWeight: 500, fontSize: 12, opacity: 0.75 }}>
+                                                {fRevision
+                                                    ? "Aparece en «Revisión de equipos» de la app y en el reporte de pendientes."
+                                                    : "No entra al checklist diario; su control se hace con un plan de Mantenimiento preventivo."}
+                                            </span>
+                                        </span>
+                                    </label>
                                 </div>
                                 <div style={modal.field}>
                                     <div style={modal.label}>Marca</div>
