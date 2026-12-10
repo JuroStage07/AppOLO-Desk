@@ -71,6 +71,8 @@ export function leerCodigo(texto) {
 
 export const inventario = () => rpc("sum_inventario");
 export const guardarArticulo = (p) => rpc("sum_articulo_guardar", { p });
+/** Carga del maestro desde Excel: crea o actualiza por código; ajusta existencia si viene. */
+export const importarArticulos = (filas, motivo) => rpc("sum_articulos_importar", { p: { filas, motivo: motivo || null } });
 export const proponerArticulo = ({ nombre, unidad, categoria }) =>
   rpc("sum_articulo_proponer", { p_nombre: nombre, p_unidad: unidad || null, p_categoria: categoria || null });
 export const movimientoManual = (p) => rpc("sum_movimiento_manual", { p });

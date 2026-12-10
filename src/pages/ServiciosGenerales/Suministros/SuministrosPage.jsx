@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  AlertTriangle, ArrowLeft, BarChart3, Boxes, CalendarClock, ClipboardList, Inbox, Layers, Lock, PackagePlus, PenLine,
+  AlertTriangle, ArrowLeft, BarChart3, Boxes, CalendarClock, ClipboardList, FileSpreadsheet, Inbox, Layers, Lock, PackagePlus, PenLine,
   Plus, QrCode, ShoppingCart, Timer, UserCheck,
 } from "lucide-react";
 import {
@@ -19,6 +19,7 @@ import CorteConfig from "./CorteConfig";
 import SolicitudSheet from "./SolicitudSheet";
 import OrdenSheet from "./OrdenSheet";
 import ArticuloSheet from "./ArticuloSheet";
+import ImportarArticulosSheet from "./ImportarArticulosSheet";
 import { imprimirEtiquetas } from "./imprimir";
 
 // Horas para considerar atrasado un paso de compra (el plazo de entrega lo da la OC).
@@ -80,6 +81,7 @@ export default function SuministrosPage() {
   const [solicitud, setSolicitud] = useState(undefined); // undefined cerrado, null nueva
   const [ordenId, setOrdenId] = useState(null);
   const [articulo, setArticulo] = useState(undefined);
+  const [importar, setImportar] = useState(false);
 
   const cargar = useCallback(async () => {
     if (!listo) {
@@ -406,6 +408,7 @@ export default function SuministrosPage() {
       <div style={st.stack}>
         <div style={st.acciones}>
           {puedeAdmin ? <PrimaryButton icon={Plus} onClick={() => setArticulo(null)}>Nuevo artículo</PrimaryButton> : null}
+          {puedeAdmin ? <SecondaryButton icon={FileSpreadsheet} onClick={() => setImportar(true)}>Cargar desde Excel</SecondaryButton> : null}
           {puedeAdmin && lista.length ? (
             <SecondaryButton icon={QrCode} onClick={() => imprimirEtiquetas(lista.filter((a) => a.aprobado)).catch((e) => toast.error(e.message))}>
               Etiquetas QR ({lista.filter((a) => a.aprobado).length})
@@ -420,7 +423,7 @@ export default function SuministrosPage() {
           {puedeAdmin ? <Chip active={filtroInv === "nuevos"} onClick={() => setFiltroInv("nuevos")}>Nuevos por revisar ({propuestos.length})</Chip> : null}
         </ChipsRow>
         {lista.length === 0 ? (
-          <EmptyState center icon={Boxes} title="Sin artículos" description={puedeAdmin ? "Creá el maestro de suministros con «Nuevo artículo»." : "Todavía no hay artículos en el maestro."} />
+          <EmptyState center icon={Boxes} title="Sin artículos" description={puedeAdmin ? "Creá el maestro con «Nuevo artículo» o cargalo con «Cargar desde Excel»." : "Todavía no hay artículos en el maestro."} />
         ) : (
           <div style={st.tablaWrap}>
             <table style={st.tabla}>
@@ -592,6 +595,8 @@ export default function SuministrosPage() {
         onClose={() => setSolicitud(undefined)} onChanged={() => { setSolicitud(undefined); cargar(); }} />
       <OrdenSheet open={Boolean(ordenSel)} orden={ordenSel} puedeAdmin={puedeAdmin} puedeCompras={puedeCompras}
         scope={scope} almacen={almacen} onClose={() => setOrdenId(null)} onChanged={cargar} />
+      <ImportarArticulosSheet open={importar} articulos={data.inventario} almacen={almacen}
+        onClose={() => setImportar(false)} onDone={cargar} />
       <ArticuloSheet open={articulo !== undefined} articulo={articulo} puedeAdmin={puedeAdmin}
         onClose={() => setArticulo(undefined)} onSaved={() => { setArticulo(undefined); cargar(); }} />
     </Shell>
