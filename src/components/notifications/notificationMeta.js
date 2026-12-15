@@ -6,7 +6,7 @@
  * origen). Un tipo desconocido cae en `DEFAULT_META`, así que el panel nunca se
  * rompe si el backend empieza a emitir un tipo nuevo antes de tocar el frontend.
  */
-import { Bell, CalendarClock, CalendarDays, Wrench } from "lucide-react";
+import { Bell, CalendarClock, CalendarDays, Star, ThumbsDown, Wrench } from "lucide-react";
 
 import { ACCENT } from "../../styles/theme";
 
@@ -14,6 +14,9 @@ const BLUE = "#2563EB";
 const AMBER = "#F59E0B";
 
 export const NOTIFICATION_META = {
+  ot_estado: { icon: Wrench, source: "Mis OTs", color: ACCENT },
+  ot_calificar: { icon: Star, source: "Mis OTs", color: AMBER },
+  ot_calificacion_baja: { icon: ThumbsDown, source: "Calidad de OTs", color: "#B91C1C" },
   scheduled_maintenance_deadline: {
     icon: CalendarClock,
     source: "Mantenimiento programado",

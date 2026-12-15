@@ -80,8 +80,8 @@ export default function EquipoPanel({ usuarios, todos, onChanged }) {
           {estado.personal.map((p) => (
             <RowCard key={p.id} title={p.nombre}
               desc={p.todas ? "Todas las bodegas" : "Solo esta bodega"}
-              extra={
-                <div style={styles.pills}>
+            >
+                <div style={{ ...styles.pills, justifyContent: "flex-start", marginTop: 8 }}>
                   <StatusPill tone={p.rol === "jefe" ? "accent" : "neutral"} icon={null}>
                     {p.rol === "jefe" ? "Jefe de mantenimiento" : "Técnico"}
                   </StatusPill>
@@ -104,8 +104,7 @@ export default function EquipoPanel({ usuarios, todos, onChanged }) {
                     </>
                   ) : null}
                 </div>
-              }
-            />
+            </RowCard>
           ))}
         </div>
       )}
@@ -153,12 +152,14 @@ export default function EquipoPanel({ usuarios, todos, onChanged }) {
             return (
               <RowCard key={a.id} title={a.nombre}
                 desc={`${MOTIVO_AUSENCIA[a.motivo] || a.motivo} · del ${fechaCorta(a.desde)} al ${fechaCorta(a.hasta)} · cubre ${a.suplente || "el jefe de mantenimiento"}${a.nota ? ` · ${a.nota}` : ""}`}
-                extra={
-                  <div style={styles.pills}>
+                onClick={editar ? () => setAusencia(a) : undefined}
+              >
+                  <div style={{ ...styles.pills, justifyContent: "flex-start", marginTop: 8 }}>
                     <StatusPill tone={vigente ? "warn" : "neutral"} icon={null}>{vigente ? "Ausente hoy" : "Programada"}</StatusPill>
                     {editar ? (
                       <GhostButton size="sm" disabled={guardando}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           if (window.confirm(`¿Anular la ausencia de ${a.nombre}? Lo que ya pasó al suplente se queda con él.`)) {
                             hacer(() => anularAusencia(a.id), "Ausencia anulada.");
                           }
@@ -167,9 +168,7 @@ export default function EquipoPanel({ usuarios, todos, onChanged }) {
                       </GhostButton>
                     ) : null}
                   </div>
-                }
-                onClick={editar ? () => setAusencia(a) : undefined}
-              />
+              </RowCard>
             );
           })}
         </div>

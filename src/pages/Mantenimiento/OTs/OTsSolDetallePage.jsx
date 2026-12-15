@@ -47,6 +47,7 @@ import {
 } from "../../../services/otCatalogs";
 import { Brand, Topbar, useToast, useConfirm } from "../../../components/ui";
 import { ACCENT } from "../../../styles/theme";
+import Estrellas from "../../MisOTs/Estrellas";
 
 const OT_STATE_EN_PROCESO = "En proceso";
 const OT_STATE_REVISION = "En revisión";
@@ -240,6 +241,7 @@ function normalizeTask(docId, data) {
     createdAt: data?.createdAt || null,
     updatedAt: data?.updatedAt || null,
     tiempoRespuesta: data?.tiempoRespuesta || "",
+    calificacion: data?.calificacion || null,
     nombreOT: data?.nombreOT || "Sin nombre OT",
     activo: data?.activoReferencia || "Activo no informado",
     departamento: data?.departamento || "Sin departamento",
@@ -1283,6 +1285,17 @@ export default function OTsDetallePage() {
               {tiempoRespuestaLabel ? (
                 <div style={ui.tiempoRespuestaNote}>
                   Tiempo de Respuesta: {tiempoRespuestaLabel}
+                </div>
+              ) : null}
+              {ot?.calificacion ? (
+                <div style={ui.tiempoRespuestaNote}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    Calificación del solicitante:
+                    <Estrellas value={Number(ot.calificacion.estrellas) || 0} size={16} />
+                  </div>
+                  {ot.calificacion.comentario ? (
+                    <div style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>«{ot.calificacion.comentario}»</div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

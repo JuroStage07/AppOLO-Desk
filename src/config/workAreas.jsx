@@ -167,6 +167,7 @@ const RAW_AREAS = [
           { label: "Mantenimiento programado", path: "/mantenimiento/ots/programado", anyPerms: ["mantenimiento", "otsProgramado"] },
           { label: "Finalizadas", path: "/mantenimiento/ots/finalizadas", anyPerms: OT_ANY_PERMS },
           { label: "Dashboard", path: "/mantenimiento/ots/dashboard", anyPerms: OT_ANY_PERMS },
+          { label: "Calidad (calificaciones)", path: "/mantenimiento/ots/calidad", anyPerms: ["mantenimiento", "otsFinalizar", "otsGestionar"] },
         ],
       },
     ],

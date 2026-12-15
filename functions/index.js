@@ -1795,3 +1795,136 @@ exports.mantFotosLimpieza = onSchedule(
     return null;
   }
 );
+
+/* ───────────────── Seguimiento de OTs para el solicitante ───────────────── */
+
+const {
+  analizarCambio: otAnalizarCambio,
+  avisoCalificacionBaja: otAvisoCalificacionBaja,
+  avisoRecordatorio: otAvisoRecordatorio,
+  notificacionOt,
+  mensajesPushOt,
+  esSupervisorDe: otEsSupervisorDe,
+} = require("./otSeguimientoCore");
+
+/** Campana de Desk + push de la app a un usuario. `notifId` determinístico (sin duplicados). */
+async function otAvisarUsuario(db, { uid, notifId, aviso, otId, ot, actionPath }) {
+  if (!uid) return;
+  const n = notificacionOt({ id: notifId, aviso, otId, ot, targetUserId: uid, actionPath });
+  try {
+    await db
+      .collection("notifications")
+      .doc(n.id)
+      .create({ ...n.data, read: false, readAt: null, createdAt: FieldValue.serverTimestamp() });
+  } catch (err) {
+    if (err?.code === 6 || /already exists/i.test(String(err?.message || ""))) return; // reintento
+    throw err;
+  }
+  const tSnap = await db
+    .collection("pushTokens")
+    .where("projectId", "==", EAS_PROJECT_ID)
+    .where("userId", "==", uid)
+    .get();
+  const tokens = [...new Set(tSnap.docs.map((d) => d.data()?.token).filter(Boolean))];
+  if (tokens.length) {
+    await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(mensajesPushOt({ aviso, otId, tokens, actionPath })),
+    }).catch((err) => console.warn("otAvisarUsuario push:", err?.message));
+  }
+}
+
+/**
+ * Cada cambio de una OT: guarda el historial de estados, marca la fecha de
+ * cierre, avisa al solicitante (creador) y, si se calificó con 1–2 estrellas,
+ * avisa a los supervisores de OTs de esa bodega.
+ */
+exports.otSeguimientoSolicitante = onDocumentWritten(
+  { document: "solicitudesOT/{otId}", region: "us-central1" },
+  async (event) => {
+    const antes = event.data?.before?.exists ? event.data.before.data() : null;
+    const despues = event.data?.after?.exists ? event.data.after.data() : null;
+    if (!antes || !despues) return null; // altas y bajas: nada que seguir
+    const otId = event.params.otId;
+    const r = otAnalizarCambio(antes, despues);
+    const db = getFirestore();
+
+    if (r.historial || r.finalizadaAt) {
+      const upd = { updatedAt: despues.updatedAt ?? FieldValue.serverTimestamp() };
+      if (r.historial) {
+        upd.estadoHistorial = FieldValue.arrayUnion({ ...r.historial, at: new Date(), evento: event.id });
+      }
+      if (r.finalizadaAt) upd.finalizadaAt = FieldValue.serverTimestamp();
+      await event.data.after.ref.update(upd);
+    }
+
+    if (r.avisoSolicitante && despues.createdBy) {
+      await otAvisarUsuario(db, {
+        uid: despues.createdBy,
+        notifId: `ot_${event.id}`,
+        aviso: r.avisoSolicitante,
+        otId,
+        ot: despues,
+      });
+    }
+
+    if (r.calificacionBaja) {
+      const aviso = otAvisoCalificacionBaja(despues);
+      const perfiles = await db
+        .collection("profiles")
+        .where("tenantId", "==", despues.tenantId || "")
+        .get();
+      const supervisores = perfiles.docs
+        .filter((d) => d.id !== despues.createdBy && otEsSupervisorDe(d.data(), despues))
+        .map((d) => d.id);
+      for (const uid of supervisores) {
+        await otAvisarUsuario(db, {
+          uid,
+          notifId: `otcal_${event.id}_${uid}`,
+          aviso,
+          otId,
+          ot: despues,
+          actionPath: `/mantenimiento/ots/calidad?ot=${encodeURIComponent(otId)}`,
+        });
+      }
+      console.log(`otSeguimientoSolicitante: calificación baja de ${otId} avisada a ${supervisores.length}.`);
+    }
+    return null;
+  }
+);
+
+/**
+ * Diario 9:00: recordatorio a quien no calificó una OT finalizada hace 2 días
+ * (una sola vez por OT).
+ */
+exports.otCalificacionRecordatorio = onSchedule(
+  { schedule: "0 9 * * *", timeZone: "America/Costa_Rica", region: "us-central1" },
+  async () => {
+    const db = getFirestore();
+    const ahora = Date.now();
+    const desde = new Date(ahora - 3 * 86400000);
+    const hasta = new Date(ahora - 2 * 86400000);
+    const snap = await db
+      .collection("solicitudesOT")
+      .where("finalizadaAt", ">=", desde)
+      .where("finalizadaAt", "<", hasta)
+      .get();
+    let enviados = 0;
+    for (const d of snap.docs) {
+      const ot = d.data();
+      if (ot.OTState !== "Finalizada" || ot.calificacion || ot.recordatorioCalificacionAt || !ot.createdBy) continue;
+      await otAvisarUsuario(db, {
+        uid: ot.createdBy,
+        notifId: `otrec_${d.id}`,
+        aviso: otAvisoRecordatorio(ot),
+        otId: d.id,
+        ot,
+      });
+      await d.ref.update({ recordatorioCalificacionAt: FieldValue.serverTimestamp() });
+      enviados += 1;
+    }
+    console.log(`otCalificacionRecordatorio: ${enviados} recordatorios.`);
+    return null;
+  }
+);

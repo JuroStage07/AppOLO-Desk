@@ -1448,7 +1448,32 @@ match /solicitudesOT/{solicitudId} {
       && request.resource.data.OTState == 'Finalizada';
   }
 
-  allow get, list: if canOtVer();
+  // El solicitante (creador) siempre ve sus OTs, tenga o no permisos de OTs.
+  // Para `list` la consulta debe filtrar por createdBy == su uid.
+  function esCreadorOt() {
+    return authed() && resource.data.get('createdBy', null) == request.auth.uid;
+  }
+
+  allow get, list: if canOtVer() || esCreadorOt();
+
+  // Calificación del solicitante: una sola vez, solo el creador y solo con la
+  // OT finalizada. 1–5 estrellas + comentario opcional (máx. 500).
+  allow update: if esCreadorOt()
+    && resource.data.OTState == 'Finalizada'
+    && !('calificacion' in resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['calificacion', 'updatedAt'])
+    && request.resource.data.calificacion is map
+    && request.resource.data.calificacion.keys().hasOnly(['estrellas', 'comentario', 'at', 'uid', 'nombre'])
+    && request.resource.data.calificacion.estrellas is int
+    && request.resource.data.calificacion.estrellas >= 1
+    && request.resource.data.calificacion.estrellas <= 5
+    && request.resource.data.calificacion.comentario is string
+    && request.resource.data.calificacion.comentario.size() <= 500
+    && request.resource.data.calificacion.at == request.time
+    && request.resource.data.calificacion.uid == request.auth.uid
+    && request.resource.data.calificacion.nombre is string
+    && request.resource.data.calificacion.nombre.size() <= 120
+    && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
 
   allow create: if authed() &&
      request.resource.data.keys().hasOnly([
@@ -1592,7 +1617,8 @@ match /solicitudesOT/{solicitudId} {
 
   match /subtareas/{subtareaId} {
 
-    allow get, list: if canOtVer();
+    allow get, list: if canOtVer()
+      || (authed() && get(/databases/$(database)/documents/solicitudesOT/$(solicitudId)).data.get('createdBy', null) == request.auth.uid);
 
     allow create: if (canOtGestionar() || canOtProgramado())
       && request.resource.data.keys().hasOnly([

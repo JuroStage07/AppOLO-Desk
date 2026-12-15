@@ -8,6 +8,7 @@ import {
   BarChart3,
   Check,
   ChevronRight,
+  ClipboardList,
   Cog,
   Copy,
   Home,
@@ -1270,6 +1271,7 @@ export default function AreasTrabajoHubPage() {
             role: "assistant",
             text: `OT creada correctamente.\n1. Solicitud: ${payload.NroSolicitud}\n2. Nombre: ${payload.nombreOT}\n3. Estado: ${OT_STATE_SOLICITADA}`,
             suggestedActions: [
+              { label: "Mis OTs", path: "/mis-ots" },
               { label: "Gestión de OTs", path: "/mantenimiento/OTsPage" },
               { label: "OTs Servicios Generales", path: "/servicios-generales/ordenes-trabajo/gestion" },
             ],
@@ -1440,6 +1442,17 @@ export default function AreasTrabajoHubPage() {
           </div>
 
           <div style={styles.headerActions}>
+            {!epaOnly ? (
+              <button
+                type="button"
+                onClick={() => go("/mis-ots")}
+                style={styles.misOtsBtn}
+                title="Mis OTs: seguimiento de tus solicitudes"
+              >
+                <ClipboardList size={16} strokeWidth={2.2} />
+                <span className="hh-userpill-name">Mis OTs</span>
+              </button>
+            ) : null}
             <NotificationCenter />
             <ThemeToggle />
             <div style={styles.userPill}>
@@ -2093,6 +2106,20 @@ const styles = {
   brandName: { fontWeight: 800, fontSize: 15, color: T.text, letterSpacing: -0.3, lineHeight: 1.2 },
   brandLabel: { fontWeight: 600, fontSize: 11, color: T.textMuted, lineHeight: 1.2, marginTop: 1 },
   headerActions: { display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" },
+  misOtsBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "7px 12px",
+    borderRadius: 999,
+    background: T.surfaceAlt,
+    border: `1px solid ${T.borderSoft}`,
+    color: "inherit",
+    font: "inherit",
+    fontSize: 13,
+    fontWeight: 700,
+    cursor: "pointer",
+  },
   userPill: {
     display: "flex",
     alignItems: "center",

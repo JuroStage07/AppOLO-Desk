@@ -41,6 +41,7 @@ export const ROUTE_ACCESS_RULES = [
   // (las acciones concretas las controla cada pantalla con useOtAccess).
   { path: "/mantenimiento/equipos", anyPerms: ["mantenimiento"] },
   { path: "/mantenimiento/ots/programado", exact: true, anyPerms: ["mantenimiento", "otsProgramado"] },
+  { path: "/mantenimiento/ots/calidad", exact: true, anyPerms: ["mantenimiento", "otsFinalizar", "otsGestionar"] },
   { path: "/mantenimiento", anyPerms: OT_ANY_PERMS },
   { path: "/mrp-tarimas", anyPerms: ["mrpTarimas"] },
   { path: "/horas-extra", allowedRoles: ["administrativo", "dev"], anyPerms: ["horasExtra"] },

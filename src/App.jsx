@@ -44,6 +44,8 @@ import EquipoInfoPage from "./pages/Mantenimiento/Equipos/EquipoInfoPage";
 import Mantenimiento from "./pages/Mantenimiento/Mantenimiento";
 import OTsPage from "./pages/Mantenimiento/OTs/OTsPage";
 import OTsHubMantenimiento from "./pages/Mantenimiento/OTs/OTsHubMantenimiento";
+import OTsCalidadPage from "./pages/Mantenimiento/OTs/calidad/OTsCalidadPage";
+import MisOTsPage from "./pages/MisOTs/MisOTsPage";
 import ScheduledMaintenancePage from "./pages/Mantenimiento/OTs/ScheduledMaintenancePage";
 import OTsFinalizadasPage from "./pages/Mantenimiento/OTs/OTsFinalizadasPage";
 import OTsDashboardPage from "./pages/Mantenimiento/OTs/OTsDashboardPage";
@@ -695,6 +697,24 @@ export default function App() {
             element={
               <PrivateRoute>
                 <OTsPage />
+              </PrivateRoute>
+            }
+          />
+
+          <Route
+            path="/mantenimiento/ots/calidad"
+            element={
+              <PrivateRoute>
+                <OTsCalidadPage />
+              </PrivateRoute>
+            }
+          />
+
+          <Route
+            path="/mis-ots"
+            element={
+              <PrivateRoute>
+                <MisOTsPage />
               </PrivateRoute>
             }
           />

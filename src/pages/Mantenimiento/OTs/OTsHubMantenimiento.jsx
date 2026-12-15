@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Lock,
   CheckSquare,
+  Star,
   Wrench,
 } from "lucide-react";
 import { AuthCtx } from "../../../auth/AuthProvider";
@@ -83,8 +84,18 @@ export default function OTsHubMantenimiento() {
         icon: CheckSquare,
         tag: "OT",
       },
-    ].filter((m) => (m.key === "programado" ? ot.programado : ot.ver)),
-    [ot.programado, ot.ver]
+      {
+        key: "calidad",
+        title: "Calidad del trabajo",
+        desc: "Calificaciones de los solicitantes: promedio mensual, técnicos, comentarios y Excel.",
+        path: "/mantenimiento/ots/calidad",
+        icon: Star,
+        tag: "Reporte",
+      },
+    ].filter((m) =>
+      m.key === "programado" ? ot.programado : m.key === "calidad" ? ot.full || ot.finalizar || ot.gestionar : ot.ver
+    ),
+    [ot.programado, ot.ver, ot.full, ot.finalizar, ot.gestionar]
   );
 
   if (!canAccess) return null;
