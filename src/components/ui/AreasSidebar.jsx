@@ -1,11 +1,13 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronRight, MessageCircle, Pin, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardList, MessageCircle, Pin, X } from "lucide-react";
 import { AuthCtx } from "../../auth/AuthProvider";
 import { auth } from "../../firebase";
 import { isEpaRestrictedUser } from "../../config/epaOnlyUids";
 import { getVisibleAreas } from "../../config/workAreas";
 import { useAllPinnedModules } from "../../hooks/usePinnedModules";
+import useMisOtsResumen from "../../hooks/useMisOtsResumen";
+import { DANGER } from "../../styles/theme";
 import PinsFlyout from "./PinsFlyout";
 import { onOpenPins } from "./pinsBus";
 import { openAssistantModal } from "./assistantBus";
@@ -44,6 +46,7 @@ export default function AreasSidebar({ open, onClose, openPins = false }) {
   const [pinsOpen, setPinsOpen] = useState(false);
   const [forcedOpen, setForcedOpen] = useState(false);
   const { pins } = useAllPinnedModules();
+  const misOts = useMisOtsResumen();
 
   // Open directly on the "Mis Pin" section when requested by the opener.
   useEffect(() => {
@@ -122,6 +125,24 @@ export default function AreasSidebar({ open, onClose, openPins = false }) {
           </button>
         </div>
         <nav style={styles.sidebarNav}>
+          {misOts.habilitado ? (
+            <button type="button" onClick={() => goTo(misOts.porCalificar ? "/mis-ots?f=calificar" : "/mis-ots")} style={styles.misOtsItem}>
+              <span style={styles.misOtsIcon}>
+                <ClipboardList size={18} strokeWidth={2.2} />
+              </span>
+              <div style={styles.sidebarItemText}>
+                <span style={styles.sidebarItemTitle}>Mis OTs</span>
+                <span style={styles.sidebarItemTag}>
+                  {misOts.porCalificar
+                    ? `${misOts.porCalificar} por calificar`
+                    : misOts.abiertas
+                      ? `${misOts.abiertas} en curso · seguimiento`
+                      : "Seguimiento y calificación"}
+                </span>
+              </div>
+              {misOts.porCalificar ? <span style={styles.misOtsBadge}>{misOts.porCalificar}</span> : null}
+            </button>
+          ) : null}
           {areas.map((a) => {
             const blocked = a.blocked === true;
             const isExpanded = expandedArea === a.key;
@@ -376,6 +397,44 @@ const styles = {
     textAlign: "left",
     width: "100%",
     transition: "background 150ms ease",
+  },
+  misOtsItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    padding: "12px 14px",
+    margin: "0 0 8px",
+    borderRadius: 12,
+    border: `1px solid ${T.accent}33`,
+    background: T.accentSoft,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    textAlign: "left",
+    width: "100%",
+  },
+  misOtsIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    display: "grid",
+    placeItems: "center",
+    background: T.accent,
+    color: "#fff",
+    flexShrink: 0,
+  },
+  misOtsBadge: {
+    marginLeft: "auto",
+    minWidth: 22,
+    height: 22,
+    padding: "0 7px",
+    borderRadius: 999,
+    background: DANGER,
+    color: "#fff",
+    fontSize: 12,
+    fontWeight: 800,
+    display: "grid",
+    placeItems: "center",
+    flexShrink: 0,
   },
   sidebarItemBlocked: {
     opacity: 0.5,

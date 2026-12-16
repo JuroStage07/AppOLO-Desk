@@ -61,7 +61,30 @@ export function normalizarOt(id, data = {}) {
   };
 }
 
-export const porCalificar = (ot) => ot.estado === "Finalizada" && !ot.calificacion;
+/**
+ * La calificación existe desde el 14-dic-2026 (00:00 hora de Costa Rica). Solo
+ * las OTs finalizadas desde entonces piden calificación (aviso, contador y
+ * filtro «Por calificar»); las anteriores se pueden calificar igual desde
+ * «Finalizadas», sin insistir.
+ */
+export const CALIFICACION_DESDE = new Date("2026-12-14T06:00:00Z");
+
+/** Fecha de finalización: `finalizadaAt` o, si falta, la del historial. */
+export function fechaFinalizada(ot) {
+  if (ot.finalizadaAt) return ot.finalizadaAt;
+  const h = (ot.historial || []).filter((x) => x.estado === "Finalizada" && x.at);
+  return h.length ? h[h.length - 1].at : null;
+}
+
+/** Se puede calificar: finalizada y sin calificación (las reglas no piden más). */
+export const puedeCalificar = (ot) => ot.estado === "Finalizada" && !ot.calificacion;
+
+/** Pide calificación: se puede calificar y terminó desde que existe la calificación. */
+export const porCalificar = (ot) => {
+  if (!puedeCalificar(ot)) return false;
+  const fin = fechaFinalizada(ot);
+  return !!fin && fin.getTime() >= CALIFICACION_DESDE.getTime();
+};
 
 /** Fecha en que la OT llegó a cada estado (historial; Solicitada = creación). */
 export function fechasPorEstado(ot) {

@@ -7,6 +7,7 @@ import {
   nombreMes,
   normalizarOt,
   porCalificar,
+  puedeCalificar,
   prom,
   rangoMes,
   resumenCalidad,
@@ -81,7 +82,15 @@ test("fechasPorEstado usa creación y finalizadaAt como respaldo", () => {
 });
 
 test("porCalificar", () => {
-  assert.equal(porCalificar({ estado: "Finalizada", calificacion: null }), true);
+  const nueva = new Date("2026-12-15T15:00:00Z");
+  assert.equal(porCalificar({ estado: "Finalizada", calificacion: null, finalizadaAt: nueva }), true);
+  // Finalizadas antes de que existiera la calificación: no piden calificación…
+  assert.equal(porCalificar({ estado: "Finalizada", calificacion: null, finalizadaAt: new Date("2026-05-18T12:00:00Z") }), false);
+  assert.equal(porCalificar({ estado: "Finalizada", calificacion: null }), false);
+  // …pero se pueden calificar.
+  assert.equal(puedeCalificar({ estado: "Finalizada", calificacion: null }), true);
+  // Sin finalizadaAt, vale la fecha del historial.
+  assert.equal(porCalificar({ estado: "Finalizada", calificacion: null, historial: [{ estado: "Finalizada", at: nueva }] }), true);
   assert.equal(porCalificar({ estado: "Finalizada", calificacion: { estrellas: 3 } }), false);
   assert.equal(porCalificar({ estado: "En revisión", calificacion: null }), false);
 });

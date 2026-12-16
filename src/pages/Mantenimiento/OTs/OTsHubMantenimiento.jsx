@@ -85,6 +85,14 @@ export default function OTsHubMantenimiento() {
         tag: "OT",
       },
       {
+        key: "mis-ots",
+        title: "Mis OTs",
+        desc: "Las OTs que vos solicitaste: en qué van y, al terminar, calificá el trabajo.",
+        path: "/mis-ots",
+        icon: ClipboardList,
+        tag: "Solicitante",
+      },
+      {
         key: "calidad",
         title: "Calidad del trabajo",
         desc: "Calificaciones de los solicitantes: promedio mensual, técnicos, comentarios y Excel.",
@@ -93,7 +101,7 @@ export default function OTsHubMantenimiento() {
         tag: "Reporte",
       },
     ].filter((m) =>
-      m.key === "programado" ? ot.programado : m.key === "calidad" ? ot.full || ot.finalizar || ot.gestionar : ot.ver
+      m.key === "mis-ots" ? true : m.key === "programado" ? ot.programado : m.key === "calidad" ? ot.full || ot.finalizar || ot.gestionar : ot.ver
     ),
     [ot.programado, ot.ver, ot.full, ot.finalizar, ot.gestionar]
   );

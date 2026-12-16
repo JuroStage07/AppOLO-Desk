@@ -6,7 +6,7 @@ import React, {
   useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, CornerDownLeft, ArrowRight, X } from "lucide-react";
+import { Search, CornerDownLeft, ArrowRight, ClipboardList, X } from "lucide-react";
 import { AuthCtx } from "../../auth/AuthProvider";
 import { auth } from "../../firebase";
 import { isEpaRestrictedUser } from "../../config/epaOnlyUids";
@@ -45,6 +45,16 @@ export default function CommandPalette() {
     const epaOnly = isEpaRestrictedUser({ epaAdmin, profile, user });
     const areas = getVisibleAreas({ epaOnly, role, permisos, profile });
     const rows = [];
+    if (!epaOnly) {
+      rows.push({
+        id: "/mis-ots",
+        label: "Mis OTs",
+        sublabel: "Seguimiento y calificación de tus solicitudes",
+        path: "/mis-ots",
+        icon: <ClipboardList size={18} strokeWidth={2} />,
+        hay: normalize("mis ots ordenes de trabajo solicitudes calificar calificacion estrellas seguimiento"),
+      });
+    }
     for (const a of areas) {
       if (a.blocked) continue;
       rows.push({

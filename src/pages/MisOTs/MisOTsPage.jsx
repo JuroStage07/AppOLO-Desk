@@ -42,8 +42,9 @@ import {
   escucharMisOts,
   listarSubtareas,
 } from "../../services/otSeguimiento";
-import { fechasPorEstado, porCalificar } from "../../utils/otSeguimientoCore";
+import { fechasPorEstado, porCalificar, puedeCalificar } from "../../utils/otSeguimientoCore";
 import Estrellas from "./Estrellas";
+import MisOtsAviso from "../../components/ui/MisOtsAviso";
 
 const TONO_ESTADO = {
   Solicitada: "neutral",
@@ -179,6 +180,36 @@ function DetalleOt({ ot, nombre }) {
 
   const hechas = (subtareas || []).filter((s) => /complet|hech|final|done/i.test(String(s.status || ""))).length;
 
+  // Si la OT espera calificación, el formulario va arriba (antes del detalle).
+  const pendiente = puedeCalificar(ot);
+  const bloqueCalificacion = (
+    <section
+      style={{
+        background: SURFACE_INSET,
+        borderRadius: 12,
+        padding: 14,
+        ...(pendiente ? { border: `2px solid ${ACCENT}` } : null),
+      }}
+    >
+      {ot.calificacion ? (
+        <div style={{ display: "grid", gap: 6 }}>
+          <div style={{ fontWeight: 800, color: TEXT }}>Tu calificación</div>
+          <Estrellas value={ot.calificacion.estrellas} mostrarEtiqueta />
+          {ot.calificacion.comentario ? (
+            <p style={{ margin: 0, color: TEXT, whiteSpace: "pre-wrap" }}>«{ot.calificacion.comentario}»</p>
+          ) : null}
+          <div style={{ fontSize: 12, color: MUTED }}>{fmt(ot.calificacion.at)}</div>
+        </div>
+      ) : ot.estado === "Finalizada" ? (
+        <FormCalificar ot={ot} nombre={nombre} />
+      ) : (
+        <div style={{ color: SLATE, fontSize: 13 }}>
+          Cuando la OT se finalice vas a poder calificar el trabajo. Te avisamos en la campana y en la app.
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -186,6 +217,8 @@ function DetalleOt({ ot, nombre }) {
         {ot.prioridad ? <Badge>Prioridad: {ot.prioridad}</Badge> : null}
         {ot.nro ? <Badge>OT #{ot.nro}</Badge> : null}
       </div>
+
+      {pendiente ? bloqueCalificacion : null}
 
       <Pasos ot={ot} />
 
@@ -232,24 +265,7 @@ function DetalleOt({ ot, nombre }) {
         </section>
       ) : null}
 
-      <section style={{ background: SURFACE_INSET, borderRadius: 12, padding: 14 }}>
-        {ot.calificacion ? (
-          <div style={{ display: "grid", gap: 6 }}>
-            <div style={{ fontWeight: 800, color: TEXT }}>Tu calificación</div>
-            <Estrellas value={ot.calificacion.estrellas} mostrarEtiqueta />
-            {ot.calificacion.comentario ? (
-              <p style={{ margin: 0, color: TEXT, whiteSpace: "pre-wrap" }}>«{ot.calificacion.comentario}»</p>
-            ) : null}
-            <div style={{ fontSize: 12, color: MUTED }}>{fmt(ot.calificacion.at)}</div>
-          </div>
-        ) : ot.estado === "Finalizada" ? (
-          <FormCalificar ot={ot} nombre={nombre} />
-        ) : (
-          <div style={{ color: SLATE, fontSize: 13 }}>
-            Cuando la OT se finalice vas a poder calificar el trabajo. Te avisamos en la campana y en la app.
-          </div>
-        )}
-      </section>
+      {!pendiente ? bloqueCalificacion : null}
     </div>
   );
 }
@@ -292,9 +308,6 @@ export default function MisOTsPage() {
   const abiertaId = params.get("ot");
   const abierta = useMemo(() => (ots || []).find((o) => o.id === abiertaId) || null, [ots, abiertaId]);
 
-  // Si se llega desde un aviso de "calificá", arrancar en ese filtro.
-  const filtro = filtroElegido || (abierta && porCalificar(abierta) ? "calificar" : "abiertas");
-
   const conteos = useMemo(() => {
     const l = ots || [];
     return {
@@ -304,6 +317,18 @@ export default function MisOTsPage() {
       calificar: l.filter(porCalificar).length,
     };
   }, [ots]);
+
+  // Filtro inicial: el de la URL (?f=), si no lo que más importa: primero lo
+  // que espera calificación, luego lo abierto y si no hay nada abierto, todo.
+  const filtroUrl = FILTROS.some((x) => x.key === params.get("f")) ? params.get("f") : null;
+  const filtro =
+    filtroElegido ||
+    filtroUrl ||
+    ((abierta && puedeCalificar(abierta)) || conteos.calificar > 0
+      ? "calificar"
+      : conteos.abiertas > 0 || !ots?.length
+        ? "abiertas"
+        : "todas");
 
   const visibles = useMemo(() => {
     const f = FILTROS.find((x) => x.key === filtro) || FILTROS[0];
@@ -349,6 +374,8 @@ export default function MisOTsPage() {
             </div>
           ) : (
             <>
+              <MisOtsAviso style={{ marginBottom: 16 }} />
+
               <KpiGrid min={140}>
                 <KpiCard label="Abiertas" value={conteos.abiertas} icon={Clock} />
                 <KpiCard label="En revisión" value={conteos.revision} icon={UserCog} />
@@ -368,10 +395,18 @@ export default function MisOTsPage() {
               {visibles.length === 0 ? (
                 <EmptyState
                   icon={ClipboardList}
-                  title={ots.length ? "Nada en este filtro" : "Todavía no solicitaste OTs"}
+                  title={
+                    !ots.length
+                      ? "Todavía no solicitaste OTs"
+                      : filtro === "calificar"
+                        ? "No tenés OTs por calificar"
+                        : "Nada en este filtro"
+                  }
                   description={
                     ots.length
-                      ? "Probá con otro filtro."
+                      ? filtro === "calificar"
+                        ? "Cuando terminen una de tus OTs te avisamos y aparece aquí. Las finalizadas antes del 14 de diciembre las podés calificar desde «Finalizadas»."
+                        : "Probá con otro filtro."
                       : "Cuando crees una orden de trabajo (desde Desk o la app), vas a ver aquí cómo avanza."
                   }
                 />
@@ -412,7 +447,7 @@ export default function MisOTsPage() {
                               </span>
                             ) : null}
                           </div>
-                        ) : porCalificar(ot) ? (
+                        ) : puedeCalificar(ot) ? (
                           <div>
                             <PrimaryButton
                               icon={Star}

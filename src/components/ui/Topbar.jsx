@@ -12,6 +12,7 @@ import { openAssistantModal } from "./assistantBus";
 import { AuthCtx } from "../../auth/AuthProvider";
 import { ACCENT, ACCENT_SOFT, BORDER, SLATE, SURFACE, SURFACE_INSET, SURFACE_TRANSLUCENT, BG_TRANSLUCENT, SUBBAR_BG, TEXT } from "../../styles/theme";
 import ThemeToggle from "./ThemeToggle";
+import MisOtsButton from "./MisOtsButton";
 
 const IS_MAC =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -86,6 +87,7 @@ export default function Topbar({
                     {company && <span style={tenantBadgeSecondary}>{company}</span>}
                   </div>
                 )}
+                <MisOtsButton compact />
                 <BodegaSwitcher />
                 <button
                   type="button"

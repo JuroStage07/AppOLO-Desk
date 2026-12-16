@@ -8,7 +8,6 @@ import {
   BarChart3,
   Check,
   ChevronRight,
-  ClipboardList,
   Cog,
   Copy,
   Home,
@@ -36,7 +35,8 @@ import {
   OT_TIPOS_PROBLEMA,
 } from "../config/otOptions";
 import { getVisibleAreas } from "../config/workAreas";
-import { AreasSidebar, SidebarAreaIcon, TopbarAccount, BodegaSwitcher, ThemeToggle, openCommandPalette, useConfirm, useToast } from "../components/ui";
+import { AreasSidebar, SidebarAreaIcon, TopbarAccount, BodegaSwitcher, ThemeToggle, MisOtsButton, openCommandPalette, useConfirm, useToast } from "../components/ui";
+import MisOtsAviso from "../components/ui/MisOtsAviso";
 // Centro de notificaciones: componente autónomo y genérico (lee la colección
 // `notifications`). Acá solo se monta; la lógica vive en components/notifications.
 import { NotificationCenter } from "../components/notifications";
@@ -1442,20 +1442,13 @@ export default function AreasTrabajoHubPage() {
           </div>
 
           <div style={styles.headerActions}>
-            {!epaOnly ? (
-              <button
-                type="button"
-                onClick={() => go("/mis-ots")}
-                style={styles.misOtsBtn}
-                title="Mis OTs: seguimiento de tus solicitudes"
-              >
-                <ClipboardList size={16} strokeWidth={2.2} />
-                <span className="hh-userpill-name">Mis OTs</span>
-              </button>
-            ) : null}
+            <MisOtsButton />
+
             <NotificationCenter />
-            <ThemeToggle />
-            <div style={styles.userPill}>
+            <span className="hh-theme" style={{ display: "inline-flex" }}>
+              <ThemeToggle />
+            </span>
+            <div className="hh-userpill" style={styles.userPill}>
               <div style={styles.userPillAvatar}>
                 <User size={14} strokeWidth={2.2} />
               </div>
@@ -1516,6 +1509,7 @@ export default function AreasTrabajoHubPage() {
       {/* ─── Main content ─── */}
       <main style={styles.main}>
         <div style={styles.container}>
+          <MisOtsAviso style={{ flexShrink: 0 }} />
           {/* Hero (above the wheel) */}
           <section
             style={{
@@ -1938,6 +1932,8 @@ const cssAnimations = `
   @media (max-width: 560px) {
     .hh-brand-text { display: none !important; }
     .hh-userpill-name { display: none !important; }
+    .hh-userpill { display: none !important; }
+    .hh-theme { display: none !important; }
   }
 
   /* Inline areas grid (replaces the wheel) */
@@ -2106,20 +2102,6 @@ const styles = {
   brandName: { fontWeight: 800, fontSize: 15, color: T.text, letterSpacing: -0.3, lineHeight: 1.2 },
   brandLabel: { fontWeight: 600, fontSize: 11, color: T.textMuted, lineHeight: 1.2, marginTop: 1 },
   headerActions: { display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" },
-  misOtsBtn: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    padding: "7px 12px",
-    borderRadius: 999,
-    background: T.surfaceAlt,
-    border: `1px solid ${T.borderSoft}`,
-    color: "inherit",
-    font: "inherit",
-    fontSize: 13,
-    fontWeight: 700,
-    cursor: "pointer",
-  },
   userPill: {
     display: "flex",
     alignItems: "center",
