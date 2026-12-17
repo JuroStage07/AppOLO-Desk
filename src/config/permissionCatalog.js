@@ -42,6 +42,17 @@ export const PERMISSION_CATALOG = [
       { key: "despachoReabrir", label: "Reabrir despacho", apps: MOVIL },
       { key: "despachoEliminar", label: "Eliminar despacho", apps: MOVIL },
       { key: "despachoMrpReintentar", label: "Reintentar traslado MRP", apps: MOVIL },
+      // Delicado: anula la boleta pendiente y emite otra. Solo dev por rol; al
+      // resto solo si se le concede explícito. La base lo exige igual
+      // (dd_puede_corregir_transporte, migración 20261217).
+      {
+        key: "despachoCorregirTransporte",
+        label: "Corregir chofer y placa (antes de caseta)",
+        apps: AMBAS,
+        impliedBy: [],
+        roles: ["dev"],
+        desc: "Con el despacho finalizado y la boleta sin validar en caseta: cambia chofer y placas, anula la boleta y emite una nueva.",
+      },
       { key: "despachoCargaRealtime", label: "Carga en tiempo real", apps: DESK },
       { key: "despachoReporte", label: "Reporte de despachos", apps: DESK },
       { key: "despachoExportar", label: "Exportar (PDF / Excel)", desc: "Detalle y reporte", apps: DESK },

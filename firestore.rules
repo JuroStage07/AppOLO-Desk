@@ -74,6 +74,7 @@ service cloud.firestore {
           'despachoReabrir',
           'despachoEliminar',
           'despachoMrpReintentar',
+          'despachoCorregirTransporte',
           'despachoCargaRealtime',
           'despachoReporte',
           'despachoExportar',

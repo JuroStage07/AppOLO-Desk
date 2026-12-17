@@ -90,6 +90,35 @@ export async function cambiarChoferBoleta({ boletaId, motivo, actor }) {
   return data;
 }
 
+/**
+ * Corregir chofer y placa (antes de caseta): anula la boleta pendiente del
+ * despacho y emite una nueva con el chofer y las placas correctas. La base
+ * exige el permiso `despachoCorregirTransporte` (o rol dev).
+ * `placaContenedor`: null = dejar la actual; "" = sin contenedor.
+ * @returns {Promise<{boletaId:string, boleta:string, boletaAnulada:string|null, referencia:string}>}
+ */
+export async function corregirTransporteDespacho({
+  despachoId,
+  choferId,
+  placa,
+  placaContenedor = null,
+  motivo,
+  actor,
+}) {
+  if (!despachoId) throw new Error("Falta el identificador del despacho.");
+  if (!choferId) throw new Error("Elegí el chofer que se lleva el despacho.");
+  const { data, error } = await client().rpc("dd_despacho_corregir_transporte", {
+    p_despacho_id: despachoId,
+    p_chofer_id: choferId,
+    p_placa: String(placa || "").trim(),
+    p_placa_contenedor: placaContenedor == null ? null : String(placaContenedor).trim(),
+    p_motivo: String(motivo || "").trim(),
+    p_actor: actor || {},
+  });
+  if (error) throw error;
+  return data;
+}
+
 /** Obtiene una boleta por id. RLS la limita al scope del JWT. */
 export async function obtenerBoleta(boletaId) {
   if (!boletaId) return null;

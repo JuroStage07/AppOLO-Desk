@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import useCan from "../../../hooks/useCan";
 import { AuthCtx } from "../../../auth/AuthProvider";
-import { QrCode, ShieldCheck, XOctagon, UserCog, Image as ImageIcon } from "lucide-react";
+import { QrCode, ShieldCheck, XOctagon, UserCog, Truck, Search, Image as ImageIcon } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -21,8 +21,10 @@ import {
 import {
   rechazarBoleta,
   cambiarChoferBoleta,
+  corregirTransporteDespacho,
   getSignedUrl,
 } from "../../../services/despachoDev/boletasDev";
+import { buscarChoferPorCedula } from "../../../services/despachoDev/choferesDev";
 
 function Dato({ label, value }) {
   return (
@@ -37,7 +39,8 @@ function Dato({ label, value }) {
  * Detalle de una boleta. Muestra el snapshot y, según el estado, permite
  * validar (checklist+firma), rechazar (motivo), cambiar el chofer (permiso
  * `boletasCambiarChofer`: anula la boleta y devuelve el despacho a «chofer
- * pendiente») o ver el QR. La firma y la foto
+ * pendiente»), corregir chofer y placas en un paso (permiso
+ * `despachoCorregirTransporte`: anula y emite la boleta nueva) o ver el QR. La firma y la foto
  * de cédula se leen con signed URLs del bucket privado.
  */
 export default function DetalleBoletaSheet({
@@ -52,7 +55,7 @@ export default function DetalleBoletaSheet({
   const toast = useToast();
   const can = useCan();
   const { user, profile } = useContext(AuthCtx) || {};
-  // Acción en curso que pide motivo: null | "rechazar" | "cambiarChofer".
+  // Acción en curso que pide motivo: null | "rechazar" | "cambiarChofer" | "corregir".
   const [accion, setAccion] = useState(null);
   const motivoOpen = accion !== null;
   const [motivo, setMotivo] = useState("");
@@ -67,6 +70,16 @@ export default function DetalleBoletaSheet({
   const esPendiente = boleta?.estado === ESTADOS_BOLETA.PENDIENTE;
   const puedeCambiarChofer =
     esPendiente && Boolean(boleta?.despacho_id) && can("boletasCambiarChofer");
+  const puedeCorregir =
+    esPendiente && Boolean(boleta?.despacho_id) && can("despachoCorregirTransporte");
+
+  // «Corregir chofer y placa»: se busca el chofer correcto por cédula en el
+  // catálogo y se ajustan las placas.
+  const [cedulaBusqueda, setCedulaBusqueda] = useState("");
+  const [choferNuevo, setChoferNuevo] = useState(null);
+  const [buscando, setBuscando] = useState(false);
+  const [placaNueva, setPlacaNueva] = useState("");
+  const [placaContNueva, setPlacaContNueva] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +87,8 @@ export default function DetalleBoletaSheet({
     setCedulaUrl("");
     setAccion(null);
     setMotivo("");
+    setCedulaBusqueda("");
+    setChoferNuevo(null);
     if (!open || !boleta) return undefined;
 
     (async () => {
@@ -154,6 +169,88 @@ export default function DetalleBoletaSheet({
     }
   }
 
+  function abrirCorregir() {
+    setCedulaBusqueda("");
+    setChoferNuevo(null);
+    setPlacaNueva(boleta?.placa_camion || "");
+    setPlacaContNueva(boleta?.placa_contenedor || "");
+    setMotivo("");
+    setAccion("corregir");
+  }
+
+  async function handleBuscarChofer(e) {
+    e?.preventDefault?.();
+    const ced = cedulaBusqueda.trim();
+    if (!ced) {
+      toast.info("Escribí la cédula del chofer que se lleva el camión.");
+      return;
+    }
+    setBuscando(true);
+    try {
+      const c = await buscarChoferPorCedula(ced);
+      if (!c) {
+        setChoferNuevo(null);
+        toast.warning("No hay un chofer con esa cédula en esta bodega. Registralo primero en Choferes.");
+        return;
+      }
+      setChoferNuevo(c);
+      if (c.placa_camion) setPlacaNueva(c.placa_camion);
+    } catch (err) {
+      toast.error(err?.message || "No se pudo buscar el chofer.");
+    } finally {
+      setBuscando(false);
+    }
+  }
+
+  async function handleCorregir() {
+    if (!can("despachoCorregirTransporte")) {
+      toast.warning("No tenés permiso: Despacho · Corregir chofer y placa.");
+      return;
+    }
+    if (!choferNuevo?.id) {
+      toast.info("Buscá y elegí el chofer por su cédula.");
+      return;
+    }
+    if (!choferNuevo.cedula_foto_path) {
+      toast.warning("Ese chofer no tiene la foto de cédula: completala en Choferes antes de asignarlo.");
+      return;
+    }
+    if (!placaNueva.trim()) {
+      toast.info("La placa del camión es obligatoria.");
+      return;
+    }
+    if (motivo.trim().length < MOTIVO_RECHAZO_MIN) {
+      toast.info(`El motivo debe tener al menos ${MOTIVO_RECHAZO_MIN} caracteres.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await corregirTransporteDespacho({
+        despachoId: boleta.despacho_id,
+        choferId: choferNuevo.id,
+        placa: placaNueva,
+        placaContenedor: placaContNueva,
+        motivo,
+        actor: {
+          uid: user?.uid || null,
+          email: user?.email || profile?.email || null,
+          nombre: profile?.displayName || profile?.nombre || null,
+        },
+      });
+      toast.success(
+        `Listo: se anuló la boleta ${boleta.numero_formateado} y se emitió la ${r?.boleta || "nueva"} con ${choferNuevo.nombre}.`
+      );
+      setMotivo("");
+      setAccion(null);
+      onChanged?.();
+      onClose?.();
+    } catch (err) {
+      toast.error(err?.message || "No se pudo corregir el chofer y la placa.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!boleta) return null;
 
   const tipoLabel = TIPO_VEHICULO_LABELS[boleta.tipo_vehiculo] || boleta.tipo_vehiculo || "—";
@@ -228,9 +325,59 @@ export default function DetalleBoletaSheet({
           </div>
         ) : null}
 
+        {accion === "corregir" ? (
+          <>
+            <div style={styles.avisoBox}>
+              Se <strong>anulará la boleta {boleta.numero_formateado}</strong> y se emitirá una
+              nueva, con otro número, con el chofer y las placas correctas. La carga, el DUA y
+              el MRP no cambian. El chofer debe presentar la boleta nueva en caseta.
+            </div>
+            <form onSubmit={handleBuscarChofer} style={styles.buscarRow}>
+              <Field label="Cédula del chofer que se lleva el camión" required>
+                <Field.Input
+                  value={cedulaBusqueda}
+                  onChange={(e) => setCedulaBusqueda(e.target.value)}
+                  placeholder="Ej.: 112340567"
+                  autoFocus
+                />
+              </Field>
+              <SecondaryButton type="submit" icon={Search} loading={buscando}>
+                Buscar
+              </SecondaryButton>
+            </form>
+            {choferNuevo ? (
+              <div style={styles.grid}>
+                <Dato label="Chofer" value={choferNuevo.nombre} />
+                <Dato label="Cédula" value={choferNuevo.cedula} />
+                <Dato label="Compañía" value={choferNuevo.compania} />
+              </div>
+            ) : null}
+            <div style={styles.grid}>
+              <Field label="Placa camión" required>
+                <Field.Input
+                  value={placaNueva}
+                  onChange={(e) => setPlacaNueva(e.target.value.toUpperCase())}
+                />
+              </Field>
+              <Field label="Placa contenedor" hint="Vacío si no lleva contenedor.">
+                <Field.Input
+                  value={placaContNueva}
+                  onChange={(e) => setPlacaContNueva(e.target.value.toUpperCase())}
+                />
+              </Field>
+            </div>
+          </>
+        ) : null}
+
         {motivoOpen ? (
           <Field
-            label={accion === "cambiarChofer" ? "Motivo del cambio de chofer" : "Motivo de rechazo"}
+            label={
+              accion === "cambiarChofer"
+                ? "Motivo del cambio de chofer"
+                : accion === "corregir"
+                  ? "Motivo de la corrección"
+                  : "Motivo de rechazo"
+            }
             required
             hint={`Mínimo ${MOTIVO_RECHAZO_MIN} caracteres.`}
           >
@@ -238,7 +385,7 @@ export default function DetalleBoletaSheet({
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               placeholder={
-                accion === "cambiarChofer"
+                accion === "cambiarChofer" || accion === "corregir"
                   ? "Ej.: el chofer cambió, sale con otro chofer…"
                   : "Detallá el motivo del rechazo…"
               }
@@ -268,6 +415,12 @@ export default function DetalleBoletaSheet({
           </SecondaryButton>
         ) : null}
 
+        {!motivoOpen && puedeCorregir ? (
+          <SecondaryButton icon={Truck} onClick={abrirCorregir}>
+            Corregir chofer y placa
+          </SecondaryButton>
+        ) : null}
+
         {!motivoOpen && puedeCambiarChofer ? (
           <SecondaryButton icon={UserCog} onClick={() => setAccion("cambiarChofer")}>
             Cambiar chofer
@@ -285,14 +438,20 @@ export default function DetalleBoletaSheet({
             >
               Volver
             </SecondaryButton>
-            <PrimaryButton
-              icon={accion === "cambiarChofer" ? UserCog : XOctagon}
-              onClick={accion === "cambiarChofer" ? handleCambiarChofer : handleRechazar}
-              loading={saving}
-              style={{ background: theme.DANGER, borderColor: theme.DANGER }}
-            >
-              {accion === "cambiarChofer" ? "Anular y cambiar chofer" : "Confirmar rechazo"}
-            </PrimaryButton>
+            {accion === "corregir" ? (
+              <PrimaryButton icon={Truck} onClick={handleCorregir} loading={saving}>
+                Guardar y emitir boleta nueva
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton
+                icon={accion === "cambiarChofer" ? UserCog : XOctagon}
+                onClick={accion === "cambiarChofer" ? handleCambiarChofer : handleRechazar}
+                loading={saving}
+                style={{ background: theme.DANGER, borderColor: theme.DANGER }}
+              >
+                {accion === "cambiarChofer" ? "Anular y cambiar chofer" : "Confirmar rechazo"}
+              </PrimaryButton>
+            )}
           </>
         ) : null}
 
@@ -337,6 +496,12 @@ const styles = {
   datoLabel: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_XS },
   datoValue: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_SM },
   adjuntos: { display: "flex", gap: 10, flexWrap: "wrap" },
+  buscarRow: {
+    display: "grid",
+    gridTemplateColumns: "1fr auto",
+    gap: 10,
+    alignItems: "end",
+  },
   adjunto: {
     display: "inline-flex",
     alignItems: "center",
