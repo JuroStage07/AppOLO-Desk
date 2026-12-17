@@ -2,11 +2,14 @@ import React from "react";
 import { Check } from "lucide-react";
 import { ACCENT, ACCENT_SOFT, BORDER, SLATE, SURFACE, SURFACE_INSET, TEXT } from "../../styles/theme";
 import { PERMISSION_MATRIX } from "../../config/permissions";
+import { ACTION_INDEX } from "../../config/permissionCatalog";
 
 /**
  * Matriz de permisos por acción: una fila por módulo, una columna por acción.
- * Si el módulo tiene "acceso total" (fullKey) y está activo, las acciones quedan
- * marcadas como incluidas (no hace falta marcarlas una por una).
+ * Si el módulo tiene "acceso total" (fullKey) y está activo, las acciones que
+ * el catálogo hace depender de él (impliedBy) quedan marcadas como incluidas.
+ * Las acciones delicadas (impliedBy sin el fullKey, p. ej. «Corregir chofer y
+ * placa») siguen necesitando su casilla explícita, igual que en canDo().
  *
  * props: permisos (map), onToggle(key), readOnly
  */
@@ -32,15 +35,17 @@ export default function PermissionMatrix({ permisos = {}, onToggle, readOnly = f
             <div style={styles.actions}>
               {mod.actions.map((a) => {
                 const explicit = permisos[a.key] === true;
+                const viaFull =
+                  fullOn && (ACTION_INDEX[a.key]?.action.impliedBy || []).includes(mod.fullKey);
                 return (
                   <Cell
                     key={a.key}
                     label={a.label}
-                    on={explicit || fullOn}
-                    implied={fullOn && !explicit}
-                    readOnly={readOnly || fullOn}
+                    on={explicit || viaFull}
+                    implied={viaFull && !explicit}
+                    readOnly={readOnly || viaFull}
                     onClick={() => onToggle?.(a.key)}
-                    title={fullOn ? "Incluido por «Acceso total»" : undefined}
+                    title={viaFull ? "Incluido por «Acceso total»" : undefined}
                   />
                 );
               })}
