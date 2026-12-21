@@ -2,10 +2,12 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -423,6 +425,7 @@ function mapSnapshotToPendingItem(
     prioridadOT: normalizeOtPriority(data.prioridadOT || data.prioridad || ""),
     responsableNombre: "",
     assigneeUids: Array.isArray(assigneeUids) ? assigneeUids : [],
+    otResponsableUids: assigneeUidsFromSolicitudDoc(data),
     scheduledMaintenance: isScheduledMaintenanceOt(data),
     scheduledDate: data.scheduledDate || "",
   };
@@ -467,6 +470,7 @@ function mapSnapshotToSolicitudCardItem(
     prioridadOT: normalizeOtPriority(data.prioridadOT || data.prioridad || ""),
     responsableNombre: responsablesDisplayFromFirestoreData(data),
     assigneeUids: Array.isArray(assigneeUids) ? assigneeUids : [],
+    otResponsableUids: assigneeUidsFromSolicitudDoc(data),
     scheduledMaintenance: isScheduledMaintenanceOt(data),
     scheduledDate: data.scheduledDate || "",
   };
@@ -490,6 +494,7 @@ function pendingItemToProcesoSolicitudItem(item, responsables) {
     estadoOT: OT_STATE_EN_PROCESO,
     responsableNombre: joined,
     assigneeUids: uids,
+    otResponsableUids: uids,
     nroSolicitud: nroSolicitudParaOtEnTablero(item.nroSolicitud || ""),
   };
 }
@@ -642,32 +647,92 @@ function TaskStatusIcon({ type }) {
   return <AlertTriangle size={15} color={RED} />;
 }
 
+/**
+ * Menú «⋮» de una tarjeta. Se dibuja en un portal con `position: fixed`
+ * anclado al botón: la tarjeta (`overflow: hidden`) y la columna (scroll)
+ * lo recortaban. Se cierra al hacer scroll, cambiar el tamaño o tocar fuera.
+ */
 function CardMenu({ onClose, onDelete, onMove, canMove, canDelete = true }) {
+  const anchorRef = useRef(null);
+  const menuRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const wrap = anchorRef.current?.parentElement;
+    const menu = menuRef.current;
+    if (!wrap || !menu) return;
+    const r = wrap.getBoundingClientRect();
+    const alto = menu.offsetHeight || 150;
+    const abajo = r.bottom + 4;
+    const top =
+      abajo + alto > window.innerHeight - 8 && r.top - 4 - alto > 8
+        ? r.top - 4 - alto
+        : abajo;
+    menu.style.top = `${top}px`;
+    menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    menu.style.visibility = "visible";
+  }, []);
+
+  useEffect(() => {
+    const wrap = anchorRef.current?.parentElement;
+    const fuera = (e) => {
+      if (menuRef.current?.contains(e.target) || wrap?.contains(e.target)) return;
+      onClose();
+    };
+    const cerrar = (e) => {
+      if (menuRef.current?.contains(e.target)) return;
+      onClose();
+    };
+    document.addEventListener("mousedown", fuera);
+    window.addEventListener("scroll", cerrar, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("mousedown", fuera);
+      window.removeEventListener("scroll", cerrar, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+
   return (
-    <div style={ui.menu}>
-      <button onClick={onClose} style={ui.menuItem}>
-        <X size={15} />
-        Cerrar menú
-      </button>
+    <>
+      <span ref={anchorRef} style={{ display: "none" }} />
+      {createPortal(
+        <div
+          ref={menuRef}
+          style={{
+            ...ui.menu,
+            position: "fixed",
+            top: -9999,
+            right: 0,
+            zIndex: 1000,
+            visibility: "hidden",
+          }}
+        >
+          <button onClick={onClose} style={ui.menuItem}>
+            <X size={15} />
+            Cerrar menú
+          </button>
 
-      {canMove && (
-        <button onClick={onMove} style={ui.menuItem}>
-          <CornerUpLeft size={15} />
-          Mover a siguiente columna
-        </button>
-      )}
+          {canMove && (
+            <button onClick={onMove} style={ui.menuItem}>
+              <CornerUpLeft size={15} />
+              Mover a siguiente columna
+            </button>
+          )}
 
-      {canDelete && (
-        <button onClick={onDelete} style={{ ...ui.menuItem, color: "#B42318" }}>
-          <Trash2 size={15} />
-          Eliminar
-        </button>
-      )}
+          {canDelete && (
+            <button onClick={onDelete} style={{ ...ui.menuItem, color: "#B42318" }}>
+              <Trash2 size={15} />
+              Eliminar
+            </button>
+          )}
 
-      {!canMove && !canDelete && (
-        <div style={{ ...ui.menuItem, cursor: "default", color: "#64748B" }}>Solo lectura</div>
+          {!canMove && !canDelete && (
+            <div style={{ ...ui.menuItem, cursor: "default", color: "#64748B" }}>Solo lectura</div>
+          )}
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 }
 
@@ -1032,6 +1097,8 @@ function Column({
   onDropPendingToProceso,
   onDropProcesoToRevision,
   onDropRevisionToProceso,
+  /** (item, columnId) => bool. Sin él, mover depende solo de `onMoveNext`. */
+  canMoveItem,
   highlightProcesoDrop = false,
   highlightRevisionDrop = false,
   onBoardDragStart,
@@ -1251,14 +1318,18 @@ function Column({
                 columnIndex={columnIndex}
                 totalColumns={totalColumns}
                 onDelete={onDelete}
-                onMoveNext={onMoveNext}
+                onMoveNext={
+                  !canMoveItem || canMoveItem(item, column.id) ? onMoveNext : null
+                }
                 onOpenDetail={onOpenDetail}
                 onOpenSubtasksList={onOpenSubtasksList}
                 openMenuId={openMenuId}
                 setOpenMenuId={setOpenMenuId}
                 dragEnabled={
-                  // Mover entre columnas = gestionar (sin permiso, onMoveNext viene null).
+                  // Mover entre columnas = gestionar, o el responsable de la OT
+                  // (solo En proceso → En revisión). Sin permiso, onMoveNext viene null.
                   !!onMoveNext &&
+                  (!canMoveItem || canMoveItem(item, column.id)) &&
                   (column.id === "pendientes" ||
                     (column.id === "proceso" &&
                       item.type === "solicitud" &&
@@ -2160,7 +2231,7 @@ function AssignResponsableModal({
               <div style={modal.sub}>
                 Elegí uno o más personas que ejecutan esta orden. Tocá cada fila
                 para marcar o desmarcar. Solo aparecen perfiles con permiso de
-                mantenimiento, admin o dev.
+                acceso a OTs, admin o dev.
               </div>
             </div>
           </div>
@@ -2378,10 +2449,25 @@ export default function OTsPage() {
   const loading = authCtx?.loading;
   // Permisos por acción de OTs (ver config/otAccess.js).
   const ot = useOtAccess();
+  const miUid = authCtx?.user?.uid || "";
 
   const [columns, setColumns] = useState(initialColumns);
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
+
+  // El responsable asignado trabaja SU OT aunque no tenga «OTs: gestionar»:
+  // subtareas, notas y pasarla de En proceso a En revisión (firestore.rules:
+  // esResponsableOt). Asignar, reprogramar o devolver a proceso sigue siendo
+  // de quien gestiona.
+  const esResponsableItem = useCallback(
+    (item) =>
+      !!miUid &&
+      Array.isArray(item?.otResponsableUids) &&
+      item.otResponsableUids.includes(miUid),
+    [miUid]
+  );
+  const buscarItemTablero = (itemId) =>
+    columnsRef.current.flatMap((c) => c.items).find((i) => i.id === itemId);
 
   const [openMenuId, setOpenMenuId] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -3435,7 +3521,20 @@ export default function OTsPage() {
                   columnIndex={index}
                   totalColumns={columns.length}
                   onDelete={ot.eliminar ? deleteCard : null}
-                  onMoveNext={ot.gestionar ? moveCardToNextColumn : null}
+                  onMoveNext={
+                    ot.gestionar
+                      ? moveCardToNextColumn
+                      : (itemId, colIdx) => {
+                          if (colIdx === 1 && esResponsableItem(buscarItemTablero(itemId))) {
+                            requestMoveProcesoToRevision(itemId);
+                          }
+                        }
+                  }
+                  canMoveItem={
+                    ot.gestionar
+                      ? null
+                      : (item, columnId) => columnId === "proceso" && esResponsableItem(item)
+                  }
                   onOpenDetail={openSolicitudDetalle}
                   onOpenSubtasksList={openSubtasksListModal}
                   openMenuId={openMenuId}
@@ -3446,7 +3545,10 @@ export default function OTsPage() {
                     if (!ot.gestionar) return;
                     requestMovePendingToProceso(id);
                   }}
-                  onDropProcesoToRevision={(...a) => ot.gestionar && requestMoveProcesoToRevision(...a)}
+                  onDropProcesoToRevision={(id) =>
+                    (ot.gestionar || esResponsableItem(buscarItemTablero(id))) &&
+                    requestMoveProcesoToRevision(id)
+                  }
                   onDropRevisionToProceso={(...a) => ot.gestionar && handleDropRevisionToProceso(...a)}
                   highlightProcesoDrop={
                     pendingDragActive || revisionToProcesoDragActive
@@ -3614,7 +3716,10 @@ export default function OTsPage() {
         solicitudId={subtasksListModal.solicitudId}
         nroLabel={subtasksListModal.nroLabel}
         nombreOT={subtasksListModal.nombreOT}
-        canManage={ot.gestionar}
+        canManage={
+          ot.gestionar ||
+          esResponsableItem(buscarItemTablero(subtasksListModal.solicitudId))
+        }
       />
     </div>
   );

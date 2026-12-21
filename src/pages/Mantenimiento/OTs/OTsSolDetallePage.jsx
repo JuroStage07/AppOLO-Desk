@@ -231,6 +231,17 @@ function normalizeTask(docId, data) {
     solicitanteNombre: data?.solicitanteNombre || "",
     solicitanteFicha: data?.solicitanteFicha || "",
     responsableMantenimiento: data?.responsableNombre || "",
+    // Responsables a nivel OT: con ellos las reglas dejan trabajarla sin «gestionar».
+    responsablesUids: [
+      ...new Set(
+        [
+          ...(Array.isArray(data?.responsablesUids) ? data.responsablesUids : []),
+          data?.responsableUid,
+        ]
+          .map((u) => String(u ?? "").trim())
+          .filter(Boolean)
+      ),
+    ],
     responsable:
       data?.responsableNombre ||
       data?.solicitanteNombre ||
@@ -474,10 +485,16 @@ export default function OTsDetallePage() {
     }
   };
 
-  // Solo lectura si la OT ya cerró o si el usuario no tiene «OTs: gestionar».
-  // Finalizar va aparte: lo controla «OTs: finalizar».
+  // Solo lectura si la OT ya cerró o si el usuario no tiene «OTs: gestionar»
+  // ni es responsable asignado de esta OT (el responsable trabaja subtareas y
+  // notas; firestore.rules: esResponsableOt). Finalizar va aparte: «OTs: finalizar».
   const otCerrada = ot?.estado === OT_STATE_FINALIZADA;
-  const readOnlyOt = otCerrada || !otPerm.gestionar;
+  const miUid = authCtx?.user?.uid || "";
+  const esResponsableOt =
+    !!miUid &&
+    ot?.estado === OT_STATE_EN_PROCESO &&
+    (ot?.responsablesUids || []).includes(miUid);
+  const readOnlyOt = otCerrada || !(otPerm.gestionar || esResponsableOt);
   const canAddSubtasks = ot?.estado === OT_STATE_EN_PROCESO;
   const canFinalizeOt = ot?.estado === OT_STATE_REVISION && otPerm.finalizar;
 
@@ -1446,6 +1463,7 @@ export default function OTsDetallePage() {
                       >
                         {catalogItemLabel(item)}
                       </button>
+                      {otPerm.gestionar ? (
                       <button
                         type="button"
                         style={{
@@ -1468,6 +1486,7 @@ export default function OTsDetallePage() {
                       >
                         <Trash2 size={16} strokeWidth={2.2} />
                       </button>
+                      ) : null}
                     </div>
                   ))
                 ) : (
@@ -1476,7 +1495,7 @@ export default function OTsDetallePage() {
                       No encontramos resultados para <b>{subtaskSearch || "tu búsqueda"}</b>.
                     </div>
 
-                    {subtaskSearch.trim() && !exactCatalogMatch ? (
+                    {otPerm.gestionar && subtaskSearch.trim() && !exactCatalogMatch ? (
                       <button
                         type="button"
                         style={ui.btnPrimary}

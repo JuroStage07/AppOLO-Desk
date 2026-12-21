@@ -8,25 +8,33 @@
  */
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 
+import { OT_ANY_PERMS } from "../config/otAccess";
 import { db } from "../firebase";
 
 /**
- * Personal habilitado para ejecutar una OT: rol admin/dev o `permisos.mantenimiento`.
- * Espeja el helper `canMantenimientoOT()` de firestore.rules.
+ * Quien tiene acceso a OTs (`mantenimiento` o cualquier acción: ver, crear,
+ * gestionar…) puede ser responsable. Una vez asignado trabaja SU OT aunque no
+ * tenga «gestionar» (firestore.rules: esResponsableOtDoc / canOtVer).
  */
+function tienePermisoEjecutorOT(data) {
+  const p = data.permisos;
+  return p != null && OT_ANY_PERMS.some((k) => p[k] === true);
+}
+
+/** Personal habilitado para ejecutar una OT: rol admin/dev o acceso a OTs. */
 export function profileIsMantenimientoStaff(data) {
   if (!data || typeof data !== "object") return false;
   if (data.active === false) return false;
   const role = data.role;
   if (role === "administrativo" || role === "dev") return true;
-  return data.permisos != null && data.permisos.mantenimiento === true;
+  return tienePermisoEjecutorOT(data);
 }
 
-/** Solo permiso explícito de mantenimiento (sin override de admin/dev). */
+/** Solo acceso explícito a OTs (sin override de admin/dev). */
 export function profileHasMantenimientoPermiso(data) {
   if (!data || typeof data !== "object") return false;
   if (data.active === false) return false;
-  return data.permisos != null && data.permisos.mantenimiento === true;
+  return tienePermisoEjecutorOT(data);
 }
 
 export function displayNameFromProfile(uid, data) {

@@ -1449,6 +1449,26 @@ match /solicitudesOT/{solicitudId} {
       && request.resource.data.OTState == 'Finalizada';
   }
 
+  // Responsable asignado a la OT (responsableUid o responsablesUids).
+  function esResponsableOtDoc(data) {
+    return authed() && (
+      data.get('responsableUid', null) == request.auth.uid
+      || (data.get('responsablesUids', null) is list
+          && request.auth.uid in data.get('responsablesUids', []))
+    );
+  }
+
+  // El responsable trabaja SU OT sin «OTs: gestionar» (basta tener acceso a
+  // OTs): notas y pasarla de «En proceso» a «En revisión». Asignar, priorizar,
+  // reprogramar, devolver a proceso o finalizar siguen con su permiso.
+  function isResponsableWorkUpdate() {
+    return canOtVer()
+      && esResponsableOtDoc(resource.data)
+      && resource.data.OTState == 'En proceso'
+      && request.resource.data.diff(resource.data).changedKeys().hasOnly(['OTState', 'updatedAt', 'notas'])
+      && request.resource.data.OTState in ['En proceso', 'En revisión'];
+  }
+
   // El solicitante (creador) siempre ve sus OTs, tenga o no permisos de OTs.
   // Para `list` la consulta debe filtrar por createdBy == su uid.
   function esCreadorOt() {
@@ -1553,7 +1573,7 @@ match /solicitudesOT/{solicitudId} {
     && request.resource.data.descripcionOT.trim().size() > 0
     && solicitudOtCreateTenantCompanyOk();
 
-  allow update: if (canOtGestionar() || canOtProgramado() || (canOtFinalizar() && isOnlyFinalizeUpdate()))
+  allow update: if (canOtGestionar() || canOtProgramado() || (canOtFinalizar() && isOnlyFinalizeUpdate()) || isResponsableWorkUpdate())
     && request.resource.data.diff(resource.data).changedKeys().hasOnly([
       'OTState',
       'updatedAt',
@@ -1618,10 +1638,18 @@ match /solicitudesOT/{solicitudId} {
 
   match /subtareas/{subtareaId} {
 
+    // Responsable de la OT padre con acceso a OTs, mientras está «En proceso».
+    function esResponsableOtPadre() {
+      let padre = get(/databases/$(database)/documents/solicitudesOT/$(solicitudId)).data;
+      return canOtVer()
+        && padre.get('OTState', '') == 'En proceso'
+        && esResponsableOtDoc(padre);
+    }
+
     allow get, list: if canOtVer()
       || (authed() && get(/databases/$(database)/documents/solicitudesOT/$(solicitudId)).data.get('createdBy', null) == request.auth.uid);
 
-    allow create: if (canOtGestionar() || canOtProgramado())
+    allow create: if (canOtGestionar() || canOtProgramado() || esResponsableOtPadre())
       && request.resource.data.keys().hasOnly([
         'title',
         'description',
@@ -1640,7 +1668,7 @@ match /solicitudesOT/{solicitudId} {
       && request.resource.data.createdBy == request.auth.uid
       && request.resource.data.createdByName is string;
 
-    allow update: if (canOtGestionar() || canOtProgramado())
+    allow update: if (canOtGestionar() || canOtProgramado() || esResponsableOtPadre())
       && request.resource.data.diff(resource.data).changedKeys().hasOnly([
         'title',
         'description',
@@ -1681,7 +1709,7 @@ match /solicitudesOT/{solicitudId} {
         request.resource.data.chronoWorkStartedAt is timestamp
       );
 
-    allow delete: if (canOtGestionar() || canOtProgramado());
+    allow delete: if (canOtGestionar() || canOtProgramado() || esResponsableOtPadre());
   }
 }
 
