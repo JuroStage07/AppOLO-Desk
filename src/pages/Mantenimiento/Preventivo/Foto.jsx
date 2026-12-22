@@ -1,10 +1,33 @@
-import React, { forwardRef, useEffect, useState } from "react";
+import React, { forwardRef, useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { theme } from "../../../components/ui";
 import { urlFoto } from "../../../services/mantenimiento/preventivoApi";
 
-/** Miniatura de una foto de evidencia (URL firmada). Toca para abrir en grande. */
-export function FotoMini({ ruta, expirada, size = 72 }) {
+/** Miniatura de una foto guardada en el dispositivo (aún sin subir). */
+function FotoLocal({ blob, size }) {
+  const img = useRef(null);
+  useEffect(() => {
+    const u = URL.createObjectURL(blob);
+    if (img.current) img.current.src = u;
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+  return (
+    <span style={{ ...styles.mini, width: size, height: size }} title="Foto guardada en este dispositivo, sin enviar">
+      <img ref={img} alt="Foto sin enviar" style={styles.img} />
+    </span>
+  );
+}
+
+/**
+ * Miniatura de una foto de evidencia (URL firmada). Toca para abrir en grande.
+ * Con `blob` muestra una foto local que todavía no se subió (cola sin conexión).
+ */
+export function FotoMini({ ruta, expirada, size = 72, blob }) {
+  if (blob) return <FotoLocal blob={blob} size={size} />;
+  return <FotoRemota ruta={ruta} expirada={expirada} size={size} />;
+}
+
+function FotoRemota({ ruta, expirada, size }) {
   // URL firmada guardada junto a su ruta: si cambia la ruta, la vieja no se usa.
   const [firmada, setFirmada] = useState({ ruta: null, url: null });
   useEffect(() => {

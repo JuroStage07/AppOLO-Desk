@@ -16,9 +16,10 @@ import {
   cambiarEstadoOt,
   etiquetaPersona,
   fechaCorta,
-  subirFoto,
+  subirFotoEnRuta,
 } from "../../../services/mantenimiento/preventivoApi";
 import { CamaraInput, FotoMini } from "./Foto";
+import { encolar, esErrorDeRed, prepararFoto } from "../../../services/mantenimiento/colaOffline";
 
 function Dato({ label, value }) {
   return (
@@ -53,7 +54,7 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
   const [busca, setBusca] = useState("");
   const [verTodos, setVerTodos] = useState(false);
   const [modo, setModo] = useState(null); // null | "anular" | "finalizar"
-  const [foto, setFoto] = useState(null);
+  const [foto, setFoto] = useState(null); // { ruta, blob, subida } — la foto se sube al confirmar
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -101,12 +102,47 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
     }
   }
 
-  const mover = (estado, ok, fotoPath) => hacer(() => cambiarEstadoOt({ otId: ot.id, estado, nota, fotoPath }), ok);
+  // Sin internet el cambio (y la foto) queda en la cola del dispositivo y se
+  // envía solo al volver la conexión (services/mantenimiento/colaOffline.js).
+  async function mover(estado, ok, f = null) {
+    setGuardando(true);
+    const payload = { otId: ot.id, estado, nota };
+    try {
+      if (!navigator.onLine) throw new Error("Failed to fetch");
+      if (f && !f.subida) {
+        await subirFotoEnRuta(f.ruta, f.blob);
+        f.subida = true;
+      }
+      await cambiarEstadoOt({ ...payload, fotoPath: f?.ruta });
+      toast.success(ok);
+      onChanged?.();
+    } catch (e) {
+      if (!esErrorDeRed(e)) {
+        toast.error(e.message);
+      } else {
+        try {
+          await encolar({
+            tipo: "ot_estado",
+            payload,
+            foto: f ? { ruta: f.ruta, blob: f.blob } : null,
+            etiqueta: `${ot.numero_formateado || "OT"} → ${estado}`,
+          });
+          toast.warning("Sin internet: el cambio quedó guardado en este dispositivo y se enviará solo al volver la conexión.");
+          onClose?.();
+        } catch (e2) {
+          toast.error(`No se pudo guardar sin conexión: ${e2.message}`);
+        }
+      }
+    } finally {
+      setGuardando(false);
+    }
+  }
 
   async function alTomarFoto(file) {
     setGuardando(true);
     try {
-      setFoto(await subirFoto(scope, "ots", ot.id, file));
+      // Comprimir y fijar la ruta no necesita red: la foto se sube al confirmar.
+      setFoto({ ...(await prepararFoto(scope, "ots", ot.id, file)), subida: false });
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -219,7 +255,7 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
           <div style={styles.cierre}>
             <strong>Finalizar la OT</strong>
             <div style={styles.fotos}>
-              {foto ? <FotoMini ruta={foto} size={96} /> : null}
+              {foto ? <FotoMini blob={foto.blob} size={96} /> : null}
               <SecondaryButton icon={Camera} loading={guardando} onClick={() => camara.current?.click()}>
                 {foto ? "Cambiar foto" : "Foto del trabajo terminado"}
               </SecondaryButton>

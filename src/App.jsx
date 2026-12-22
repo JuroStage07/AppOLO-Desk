@@ -71,6 +71,7 @@ import UpdateSupabasePage from "./pages/Dev/UpdateSupabasePage";
 import ModulesConfigHub from "./pages/Dev/ModulesConfigHub";
 import SupabaseAuthPage from "./pages/Dev/Supabase/SupabaseAuthPage";
 import SupabaseAuthProvider from "./contexts/SupabaseAuthContext";
+import ColaMantenimientoSync from "./components/ColaMantenimientoSync";
 import OvertimeSettingsHub from "./pages/Administracion/Overtime/OvertimeSettingsHub";
 import ConfigMRPTarimas from "./pages/MRP/ConfigMRPTarimas";
 import ConfigMRPEntidades from "./pages/MRP/ConfigMRPEntidades";
@@ -136,6 +137,7 @@ export default function App() {
         <ToastProvider>
         <ConfirmProvider>
         <SupabaseAuthProvider>
+        <ColaMantenimientoSync />
         <DocumentTitle />
         <CircleMenu />
         <AssistantModal />

@@ -197,14 +197,25 @@ export async function comprimirImagen(file, max = 1600, calidad = 0.75) {
  * (la base valida que la foto sea de ese registro). Devuelve la ruta.
  */
 export async function subirFoto(scope, carpeta, id, file) {
+  const ruta = rutaFoto(scope, carpeta, id);
+  await subirFotoEnRuta(ruta, await comprimirImagen(file));
+  return ruta;
+}
+
+/** Ruta en Storage de una foto nueva (se fija al tomarla; no necesita red). */
+export function rutaFoto(scope, carpeta, id) {
   if (!scope?.tenantId || !scope?.company || !scope?.bodegaId) {
     throw new Error("La sesión de Supabase no tiene bodega.");
   }
-  const blob = await comprimirImagen(file);
-  const ruta = `${scope.tenantId}/${scope.company}/${scope.bodegaId}/${carpeta}/${id}/${Date.now()}.jpg`;
+  return `${scope.tenantId}/${scope.company}/${scope.bodegaId}/${carpeta}/${id}/${Date.now()}.jpg`;
+}
+
+/** Sube una foto ya comprimida. Si la ruta ya existe (reintento), cuenta como subida. */
+export async function subirFotoEnRuta(ruta, blob) {
   const { error } = await db().storage.from(BUCKET).upload(ruta, blob, { contentType: "image/jpeg" });
-  if (error) throw new Error(error.message || "No se pudo subir la foto.");
-  return ruta;
+  if (error && !/already exists|duplicate/i.test(error.message || "") && String(error.statusCode) !== "409") {
+    throw new Error(error.message || "No se pudo subir la foto.");
+  }
 }
 
 /** URL temporal (1 h) para ver una foto. */

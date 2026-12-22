@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, MinusCircle, Wrench, Ban } from "lucide-react";
+import { Camera, CheckCircle2, MinusCircle, Wrench, Ban, CloudOff } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -19,8 +19,15 @@ import {
   obtenerEjecucion,
   responderItem,
   omitirEjecucion,
-  subirFoto,
+  subirFotoEnRuta,
 } from "../../../services/mantenimiento/preventivoApi";
+import {
+  alCambiarCola,
+  encolar,
+  esErrorDeRed,
+  pendientesDeEjecucion,
+  prepararFoto,
+} from "../../../services/mantenimiento/colaOffline";
 import { CamaraInput, FotoMini } from "./Foto";
 
 /**
@@ -28,6 +35,10 @@ import { CamaraInput, FotoMini } from "./Foto";
  * o Requiere trabajo. Si el plan exige foto, "OK" abre la cámara y la línea se
  * guarda con la foto. "Requiere trabajo" pide qué hay que hacer (y la foto) y
  * crea una OT; esa línea se cierra sola cuando la OT se finaliza.
+ *
+ * Sin internet la foto y la respuesta quedan en la cola del navegador
+ * (services/mantenimiento/colaOffline.js): la línea se ve «Pendiente de envío»
+ * y se puede seguir con las demás; se envían solas al volver la conexión.
  */
 export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, puedeOmitir, onClose, onChanged, onAbrirOt }) {
   const toast = useToast();
@@ -38,6 +49,31 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   const [guardando, setGuardando] = useState(null); // id de la línea en curso
   const [trabajo, setTrabajo] = useState(null); // { itemId, nota, prioridad, foto }
   const [omitir, setOmitir] = useState(null); // motivo
+  const [locales, setLocales] = useState({}); // itemId -> entrada de la cola sin enviar
+
+  // Respuestas en cola de este checklist; al vaciarse (se enviaron) recarga.
+  useEffect(() => {
+    if (!open || !ejecucionId) return undefined;
+    let vivo = true;
+    let antes = -1;
+    const leer = async () => {
+      const m = await pendientesDeEjecucion(ejecucionId).catch(() => ({}));
+      if (!vivo) return;
+      const n = Object.keys(m).length;
+      setLocales(m);
+      if (antes > n && navigator.onLine) {
+        cargarRef.current?.();
+        onChanged?.();
+      }
+      antes = n;
+    };
+    leer();
+    const quitar = alCambiarCola(leer);
+    return () => {
+      vivo = false;
+      quitar();
+    };
+  }, [open, ejecucionId, onChanged]);
 
   const cargar = useCallback(async () => {
     if (!ejecucionId) return;
@@ -52,6 +88,8 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
       setCargando(false);
     }
   }, [ejecucionId, toast]);
+  const cargarRef = useRef(cargar);
+  cargarRef.current = cargar;
 
   useEffect(() => {
     setTrabajo(null);
@@ -62,23 +100,49 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
 
   const exigeFoto = ej?.plan?.exige_foto !== false;
 
-  async function responder(item, resultado, extra = {}) {
+  /** Guarda la respuesta (y la foto) en la cola para enviarla con internet. */
+  async function guardarSinRed(item, resultado, extra, foto) {
+    await encolar({
+      tipo: "responder",
+      payload: { itemId: item.id, resultado, ...extra },
+      foto,
+      etiqueta: `${ej?.titulo || "Checklist"} · ${item.descripcion}`,
+      ejecucionId,
+    });
+    setTrabajo(null);
+    toast.warning("Sin internet: la respuesta quedó guardada en este dispositivo y se enviará sola al volver la conexión.");
+  }
+
+  async function responder(item, resultado, extra = {}, foto = null) {
     setGuardando(item.id);
     try {
-      const r = await responderItem({ itemId: item.id, resultado, ...extra });
+      if (!navigator.onLine) {
+        await guardarSinRed(item, resultado, extra, foto);
+        return;
+      }
+      if (foto) await subirFotoEnRuta(foto.ruta, foto.blob);
+      const r = await responderItem({ itemId: item.id, resultado, ...extra, ...(foto ? { fotoPath: foto.ruta } : {}) });
       if (r?.ot) toast.success(`Se creó la ${r.ot} para "${item.descripcion}".`);
       if (r?.estado === "completada") toast.success("Checklist completado. ¡Listo!");
       setTrabajo(null);
       await cargar();
       onChanged?.();
     } catch (e) {
-      toast.error(e.message);
+      if (esErrorDeRed(e)) {
+        try {
+          await guardarSinRed(item, resultado, extra, foto);
+        } catch (e2) {
+          toast.error(`No se pudo guardar sin conexión: ${e2.message}`);
+        }
+      } else {
+        toast.error(e.message);
+      }
     } finally {
       setGuardando(null);
     }
   }
 
-  /** Abre la cámara; al volver con la foto la sube y ejecuta `luego(ruta)`. */
+  /** Abre la cámara; al volver con la foto la prepara (sin red) y ejecuta `luego(foto)`. */
   function pedirFoto(item, luego) {
     pendiente.current = { item, luego };
     camara.current?.click();
@@ -90,8 +154,8 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
     if (!p) return;
     setGuardando(p.item.id);
     try {
-      const ruta = await subirFoto(scope, "ejecuciones", ejecucionId, file);
-      await p.luego(ruta);
+      const foto = await prepararFoto(scope, "ejecuciones", ejecucionId, file);
+      await p.luego(foto);
     } catch (e) {
       toast.error(e.message);
       setGuardando(null);
@@ -100,7 +164,7 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
 
   function marcar(item, resultado) {
     if (resultado === "ok" && exigeFoto && !item.foto_path) {
-      pedirFoto(item, (ruta) => responder(item, "ok", { fotoPath: ruta }));
+      pedirFoto(item, (foto) => responder(item, "ok", {}, foto));
       return;
     }
     responder(item, resultado);
@@ -109,7 +173,7 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   function crearOt(item) {
     const extra = { nota: trabajo.nota, prioridad: trabajo.prioridad, fotoPath: trabajo.foto };
     if (exigeFoto && !trabajo.foto && !item.foto_path) {
-      pedirFoto(item, (ruta) => responder(item, "requiere_trabajo", { ...extra, fotoPath: ruta }));
+      pedirFoto(item, (foto) => responder(item, "requiere_trabajo", extra, foto));
       return;
     }
     responder(item, "requiere_trabajo", extra);
@@ -130,7 +194,9 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   const editable = Boolean(ej && !cerrado && puedeLlenar);
   const cuando = ej ? cuandoToca(ej.fecha_programada) : null;
   const total = ej?.items?.length || 0;
-  const hechas = ej?.items?.filter((i) => i.resultado !== "pendiente").length || 0;
+  const hechas =
+    ej?.items?.filter((i) => (locales[i.id]?.payload.resultado || i.resultado) !== "pendiente").length || 0;
+  const enCola = Object.keys(locales).length;
 
   return (
     <Sheet open={open} onClose={onClose} title={ej?.titulo || "Checklist"} maxWidth={720}>
@@ -155,6 +221,14 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
             </div>
             <div style={styles.meta}>{hechas} de {total} revisadas</div>
 
+            {enCola ? (
+              <div style={styles.avisoCola}>
+                <CloudOff size={16} />
+                {enCola === 1 ? "1 respuesta guardada" : `${enCola} respuestas guardadas`} en este dispositivo,
+                esperando internet. Se envían solas; no borrés los datos del navegador.
+              </div>
+            ) : null}
+
             {!puedeLlenar && !cerrado ? (
               <div style={styles.aviso}>
                 Solo el asignado, el encargado del área o quien tenga el permiso «Llenar cualquier checklist» puede llenarlo.
@@ -163,18 +237,29 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
 
             <div style={styles.lista}>
               {ej.items.map((it) => {
-                const r = RESULTADO_ITEM[it.resultado] || RESULTADO_ITEM.pendiente;
-                const bloqueada = ["requiere_trabajo", "resuelto"].includes(it.resultado);
+                const local = locales[it.id];
+                const resultado = local?.payload.resultado || it.resultado;
+                const r = RESULTADO_ITEM[resultado] || RESULTADO_ITEM.pendiente;
+                // Una línea en cola no se vuelve a marcar hasta que se envíe.
+                const bloqueada = Boolean(local) || ["requiere_trabajo", "resuelto"].includes(it.resultado);
                 const enTrabajo = trabajo?.itemId === it.id;
                 const ocupado = guardando === it.id;
                 return (
-                  <div key={it.id} style={{ ...styles.item, ...(it.resultado === "pendiente" ? {} : styles.itemHecho) }}>
+                  <div key={it.id} style={{ ...styles.item, ...(resultado === "pendiente" ? {} : styles.itemHecho) }}>
                     <div style={styles.itemTop}>
                       <span style={styles.itemTexto}>{it.descripcion}</span>
                       <StatusPill tone={r.tone} icon={null}>{r.label}</StatusPill>
+                      {local ? (
+                        <StatusPill tone="warn" icon={null}>Pendiente de envío</StatusPill>
+                      ) : null}
                     </div>
 
-                    {it.foto_path || it.nota ? (
+                    {local ? (
+                      <div style={styles.detalle}>
+                        {local.foto ? <FotoMini blob={local.foto.blob} /> : null}
+                        {local.payload.nota ? <div style={styles.nota}>{local.payload.nota}</div> : null}
+                      </div>
+                    ) : it.foto_path || it.nota ? (
                       <div style={styles.detalle}>
                         <FotoMini ruta={it.foto_path} expirada={it.foto_expirada} />
                         {it.nota ? <div style={styles.nota}>{it.nota}</div> : null}
@@ -278,6 +363,17 @@ const styles = {
   progreso: { height: 8, borderRadius: 999, background: theme.SURFACE_INSET, overflow: "hidden" },
   barra: { height: "100%", background: theme.ACCENT, borderRadius: 999, transition: "width .3s" },
   aviso: {
+    background: theme.WARN_BG,
+    border: `1px solid ${theme.WARN_BORDER}`,
+    borderRadius: theme.RADIUS_MD,
+    padding: "8px 12px",
+    fontWeight: 700,
+    fontSize: theme.FS_SM,
+  },
+  avisoCola: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
     background: theme.WARN_BG,
     border: `1px solid ${theme.WARN_BORDER}`,
     borderRadius: theme.RADIUS_MD,
