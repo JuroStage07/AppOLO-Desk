@@ -10,7 +10,7 @@
 // el "ya existe" cuenta como hecho) y mant_responder_item rechaza crear una
 // segunda OT para la misma línea ("ya tiene una OT" = ya aplicado).
 
-import { comprimirImagen, responderItem, cambiarEstadoOt, subirFotoEnRuta, rutaFoto } from "./preventivoApi";
+import { comprimirImagen, responderItem, cambiarEstadoOt, cronometroOt, subirFotoEnRuta, rutaFoto } from "./preventivoApi";
 import { supabaseDespachoDev } from "../supabaseDespachoDev";
 
 const DB_NAME = "appolo_mant_offline";
@@ -87,13 +87,16 @@ export function esErrorDeRed(e) {
 
 /** Comprime la foto y le fija su ruta definitiva en Storage (no necesita red). */
 export async function prepararFoto(scope, carpeta, id, file) {
+  const at = new Date().toISOString(); // hora en que se tomó
   const blob = await comprimirImagen(file);
-  return { ruta: rutaFoto(scope, carpeta, id), blob };
+  return { ruta: rutaFoto(scope, carpeta, id), blob, at };
 }
 
 /**
- * Encola una acción. `tipo`: "responder" (línea de checklist) u "ot_estado".
- * `foto`: { ruta, blob } opcional; la ruta va en payload.fotoPath.
+ * Encola una acción. `tipo`: "responder" (línea de checklist), "ot_estado" u
+ * "ot_crono" (pausar / reanudar). `foto`: { ruta, blob } opcional; la ruta va
+ * en payload.fotoPath. `payload.at` (hora real de la acción) se fija aquí si no
+ * viene, para que la base registre cuándo se hizo y no cuándo se envió.
  */
 export async function encolar({ tipo, payload, foto = null, etiqueta = "", ejecucionId = null }) {
   const usuarioId = await usuarioActual();
@@ -103,7 +106,7 @@ export async function encolar({ tipo, payload, foto = null, etiqueta = "", ejecu
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     creado: Date.now(),
     tipo,
-    payload: { ...payload, ...(foto ? { fotoPath: foto.ruta } : {}) },
+    payload: { at: new Date().toISOString(), ...payload, ...(foto ? { fotoPath: foto.ruta } : {}) },
     foto: foto ? { ruta: foto.ruta, blob: foto.blob, subida: false } : null,
     etiqueta,
     ejecucionId,
@@ -161,6 +164,7 @@ export function procesarCola({ onEnviado, onRechazo } = {}) {
           }
           if (e.tipo === "responder") await responderItem(e.payload);
           else if (e.tipo === "ot_estado") await cambiarEstadoOt(e.payload);
+          else if (e.tipo === "ot_crono") await cronometroOt(e.payload);
           await quitar(e.id);
           enviados += 1;
           onEnviado?.(e);

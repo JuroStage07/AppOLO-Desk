@@ -25,7 +25,7 @@ const PERIODOS = [
   { meses: 12, label: "12 meses" },
 ];
 const TIPOS = [
-  { key: "ot", label: "OTs (inicio → cierre)" },
+  { key: "ot", label: "OTs (tiempo trabajado)" },
   { key: "checklist", label: "Checklists (primera respuesta → cierre)" },
 ];
 
@@ -165,7 +165,7 @@ export default function AnalisisPanel() {
         <>
           <section style={styles.card}>
             <div style={styles.titulo}>Duración de cada tarea en el tiempo</div>
-            <div style={styles.sub}>Cada punto es un trabajo cerrado. Más arriba = tardó más. Tocá un punto (o pasá el cursor) para ver el detalle.</div>
+            <div style={styles.sub}>Cada punto es un trabajo cerrado. Más arriba = tardó más. En las OTs cuenta el tiempo trabajado (sin pausas ni revisión); en los checklists, de la primera a la última línea. Tocá un punto (o pasá el cursor) para ver el detalle.</div>
             <div style={{ width: "100%", height: 320 }}>
               <ResponsiveContainer>
                 <ScatterChart margin={{ top: 10, right: 16, bottom: 10, left: 4 }}>

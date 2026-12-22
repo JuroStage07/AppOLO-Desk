@@ -241,7 +241,12 @@ export async function guardarZona({ id, nombre, descripcion, encargadoId, activo
 
 export const guardarPlan = (plan) => run(db().rpc("mant_guardar_plan", { p: plan }));
 
-export const responderItem = ({ itemId, resultado, nota, prioridad, fotoPath }) =>
+/**
+ * `at`: hora real (ISO) en que se respondió; la cola offline la manda para que
+ * los tiempos no queden con la hora del envío. La base la acota (no futura, no
+ * más de 3 días atrás).
+ */
+export const responderItem = ({ itemId, resultado, nota, prioridad, fotoPath, at }) =>
   run(
     db().rpc("mant_responder_item", {
       p_item_id: itemId,
@@ -249,6 +254,7 @@ export const responderItem = ({ itemId, resultado, nota, prioridad, fotoPath }) 
       p_nota: nota || null,
       p_foto_path: fotoPath || null,
       p_prioridad: prioridad || "media",
+      p_at: at || null,
     })
   );
 
@@ -260,14 +266,38 @@ export const crearOt = (ot) => run(db().rpc("mant_ot_crear", { p: ot }));
 export const asignarOt = ({ otId, responsables, prioridad }) =>
   run(db().rpc("mant_ot_asignar", { p_ot_id: otId, p_responsables: responsables, p_prioridad: prioridad || null }));
 
-export const cambiarEstadoOt = ({ otId, estado, nota, fotoPath }) =>
+export const cambiarEstadoOt = ({ otId, estado, nota, fotoPath, at }) =>
   run(
     db().rpc("mant_ot_estado", {
       p_ot_id: otId,
       p_estado: estado,
       p_nota: nota || null,
       p_foto_path: fotoPath || null,
+      p_at: at || null,
     })
+  );
+
+/** Pausar / reanudar el cronómetro de trabajo de una OT «En proceso». */
+export const cronometroOt = ({ otId, accion, motivo, at }) =>
+  run(
+    db().rpc("mant_ot_cronometro", {
+      p_ot_id: otId,
+      p_accion: accion,
+      p_motivo: motivo || null,
+      p_at: at || null,
+    })
+  );
+
+/** Movimientos de una OT (para el tiempo por estado). */
+export const historialOt = (otId) =>
+  run(
+    db()
+      .from("mant_historial")
+      .select("tipo, created_at, detalle")
+      .eq("entidad", "ot")
+      .eq("entidad_id", otId)
+      .order("created_at", { ascending: true })
+      .limit(500)
   );
 
 export const marcarAlertasLeidas = (alertaId = null) =>

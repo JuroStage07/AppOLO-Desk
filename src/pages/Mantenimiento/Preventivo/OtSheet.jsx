@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, ClipboardCheck, Eye, Play, UserPlus, Users, XOctagon } from "lucide-react";
+import { Camera, CheckCircle2, ClipboardCheck, Eye, Pause, Play, Timer, UserPlus, Users, XOctagon } from "lucide-react";
 import {
   Sheet,
   Field,
@@ -14,12 +14,22 @@ import {
   ESTADO_OT,
   asignarOt,
   cambiarEstadoOt,
+  cronometroOt,
+  historialOt,
   etiquetaPersona,
   fechaCorta,
   subirFotoEnRuta,
 } from "../../../services/mantenimiento/preventivoApi";
 import { CamaraInput, FotoMini } from "./Foto";
 import { encolar, esErrorDeRed, prepararFoto } from "../../../services/mantenimiento/colaOffline";
+import {
+  cronometroCorre,
+  cronometroEnPausa,
+  fmtDuracion,
+  fmtReloj,
+  segundosTrabajados,
+  tiemposPorEstado,
+} from "./tiempos";
 
 function Dato({ label, value }) {
   return (
@@ -30,13 +40,6 @@ function Dato({ label, value }) {
   );
 }
 
-function duracion(desde, hasta) {
-  if (!desde || !hasta) return null;
-  const min = Math.round((new Date(hasta) - new Date(desde)) / 60000);
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  return h < 48 ? `${h} h ${min % 60} min` : `${Math.round(h / 24)} días`;
-}
 
 /**
  * Detalle de una OT: responsables, prioridad, mover de estado y finalizar (con
@@ -45,7 +48,7 @@ function duracion(desde, hasta) {
  * checklist se cierra sola. `finalizar` abre directo el paso de cierre (lo usa
  * el tablero al soltar la tarjeta en "Finalizada").
  */
-export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, scope, finalizar = false, onClose, onChanged, onAbrirChecklist }) {
+export default function OtSheet({ open, ot: otProp, usuarios, todos = [], acceso, miId, scope, finalizar = false, onClose, onChanged, onRefrescar, onAbrirChecklist }) {
   const toast = useToast();
   const camara = useRef(null);
   const [nota, setNota] = useState("");
@@ -56,17 +59,51 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
   const [modo, setModo] = useState(null); // null | "anular" | "finalizar"
   const [foto, setFoto] = useState(null); // { ruta, blob, subida } — la foto se sube al confirmar
   const [guardando, setGuardando] = useState(false);
+  // Cronómetro: el último estado conocido (lo devuelve pausar/reanudar sin
+  // cerrar la hoja); se descarta cuando llega otra OT del padre.
+  const [crono, setCrono] = useState(null); // { base, trabajo_seg_acum, trabajo_desde }
+  const [eventos, setEventos] = useState([]);
+  const [ahora, setAhora] = useState(() => Date.now());
+  // Solo vale para el mismo objeto OT que se tenía al pausar/reanudar.
+  const ot = otProp && crono?.base === otProp
+    ? { ...otProp, trabajo_seg_acum: crono.trabajo_seg_acum, trabajo_desde: crono.trabajo_desde }
+    : otProp;
+
+  // Movimientos de la OT para el tiempo por estado.
+  useEffect(() => {
+    if (!open || !otProp?.id) return undefined;
+    let vivo = true;
+    historialOt(otProp.id)
+      .then((rows) => vivo && setEventos(rows || []))
+      .catch(() => vivo && setEventos([]));
+    return () => {
+      vivo = false;
+    };
+  }, [open, otProp?.id, otProp?.updated_at]);
+
+  // Reloj: cada segundo si el cronómetro corre, si no cada 30 s (estado actual).
+  const corre = cronometroCorre(ot);
+  const abiertaReloj = Boolean(open && ot && ["solicitada", "en_proceso", "en_revision"].includes(ot.estado));
+  useEffect(() => {
+    if (!abiertaReloj) return undefined;
+    const ya = setTimeout(() => setAhora(Date.now()), 0);
+    const t = setInterval(() => setAhora(Date.now()), corre ? 1000 : 30000);
+    return () => {
+      clearTimeout(ya);
+      clearInterval(t);
+    };
+  }, [abiertaReloj, corre]);
 
   useEffect(() => {
-    if (!open || !ot) return;
+    if (!open || !otProp) return;
     setNota("");
     setBusca("");
     setVerTodos(false);
     setFoto(null);
     setModo(finalizar ? "finalizar" : null);
-    setResponsables(ot.responsables || []);
-    setPrioridad(ot.prioridad || "media");
-  }, [open, ot, finalizar]);
+    setResponsables(otProp.responsables || []);
+    setPrioridad(otProp.prioridad || "media");
+  }, [open, otProp, finalizar]);
 
   const usuariosFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -106,7 +143,8 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
   // envía solo al volver la conexión (services/mantenimiento/colaOffline.js).
   async function mover(estado, ok, f = null) {
     setGuardando(true);
-    const payload = { otId: ot.id, estado, nota };
+    // Hora real del cambio (si se envía sin internet, la base usa esta).
+    const payload = { otId: ot.id, estado, nota, at: new Date().toISOString() };
     try {
       if (!navigator.onLine) throw new Error("Failed to fetch");
       if (f && !f.subida) {
@@ -138,6 +176,37 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
     }
   }
 
+  /** Pausar / reanudar el cronómetro sin cerrar la hoja. */
+  async function cronometro(accion) {
+    setGuardando(true);
+    const at = new Date().toISOString();
+    const local = (enPausa, segundos) =>
+      setCrono({ base: otProp, trabajo_seg_acum: segundos, trabajo_desde: enPausa ? null : at });
+    try {
+      if (!navigator.onLine) throw new Error("Failed to fetch");
+      const r = await cronometroOt({ otId: ot.id, accion, at });
+      local(Boolean(r?.enPausa), Number(r?.segundos) || 0);
+      toast.success(accion === "pausar" ? "Trabajo en pausa." : "Trabajo reanudado.");
+      onRefrescar?.();
+    } catch (e) {
+      if (!esErrorDeRed(e)) {
+        toast.error(e.message);
+      } else {
+        try {
+          await encolar({ tipo: "ot_crono", payload: { otId: ot.id, accion, at }, etiqueta: `${ot.numero_formateado || "OT"} · ${accion}` });
+          // Reflejo local: al pausar se cierra el tramo que corría.
+          const seg = Math.round(segundosTrabajados(ot, Date.parse(at)));
+          local(accion === "pausar", accion === "pausar" ? seg : Number(ot.trabajo_seg_acum) || 0);
+          toast.warning("Sin internet: quedó guardado en este dispositivo y se enviará solo al volver la conexión.");
+        } catch (e2) {
+          toast.error(`No se pudo guardar sin conexión: ${e2.message}`);
+        }
+      }
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   async function alTomarFoto(file) {
     setGuardando(true);
     try {
@@ -158,9 +227,53 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
           <StatusPill tone={ESTADO_OT[ot.estado]?.tone} icon={null}>{ESTADO_OT[ot.estado]?.label}</StatusPill>
           <span style={styles.meta}>
             {ot.origen === "preventivo" ? "Desde checklist preventivo" : "Manual"} · creada {fechaCorta(ot.created_at)}
-            {duracion(ot.iniciada_at, ot.finalizada_at) ? ` · trabajo: ${duracion(ot.iniciada_at, ot.finalizada_at)}` : ""}
           </span>
         </div>
+
+        {ot.iniciada_at || ot.estado === "en_proceso" ? (
+          <div style={styles.crono}>
+            <Timer size={18} />
+            <div style={{ display: "grid", gap: 2 }}>
+              <span style={styles.cronoLabel}>
+                Tiempo trabajado{cronometroEnPausa(ot) ? " · en pausa" : corre ? " · corriendo" : ""}
+              </span>
+              <span style={styles.cronoValor}>
+                {corre ? fmtReloj(segundosTrabajados(ot, ahora)) : fmtDuracion(segundosTrabajados(ot, ahora))}
+              </span>
+            </div>
+            {ot.estado === "en_proceso" && puedeMover ? (
+              cronometroEnPausa(ot) ? (
+                <PrimaryButton size="sm" icon={Play} loading={guardando} onClick={() => cronometro("reanudar")} style={{ marginLeft: "auto" }}>
+                  Reanudar
+                </PrimaryButton>
+              ) : (
+                <SecondaryButton size="sm" icon={Pause} loading={guardando} onClick={() => cronometro("pausar")} style={{ marginLeft: "auto" }}>
+                  Pausar
+                </SecondaryButton>
+              )
+            ) : null}
+          </div>
+        ) : null}
+
+        {(() => {
+          const t = tiemposPorEstado(eventos, ot, ahora);
+          const partes = [
+            ["Solicitada", t.solicitada],
+            ["En proceso", t.en_proceso],
+            ["En pausa", t.pausa],
+            ["En revisión", t.en_revision],
+          ].filter(([, seg]) => seg >= 1);
+          return partes.length ? (
+            <div style={styles.estados} aria-label="Tiempo en cada estado">
+              {partes.map(([label, seg]) => (
+                <div key={label} style={styles.estado}>
+                  <span style={styles.datoLabel}>{label}</span>
+                  <span style={styles.datoValue}>{fmtDuracion(seg)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null;
+        })()}
 
         <div style={styles.grid}>
           <Dato label="Ámbito" value={{ infraestructura: "Infraestructura", equipo: "Equipo", general: "General" }[ot.ambito]} />
@@ -322,6 +435,20 @@ export default function OtSheet({ open, ot, usuarios, todos = [], acceso, miId, 
 const styles = {
   header: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   meta: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_SM },
+  crono: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "10px 12px",
+    borderRadius: theme.RADIUS_MD,
+    border: `1px solid ${theme.BORDER}`,
+    background: theme.SURFACE_INSET,
+    color: theme.TEXT,
+  },
+  cronoLabel: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_XS },
+  cronoValor: { fontWeight: 950, fontSize: 20, fontVariantNumeric: "tabular-nums" },
+  estados: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 },
+  estado: { display: "grid", gap: 2, padding: "6px 10px", borderRadius: theme.RADIUS_SM, border: `1px solid ${theme.BORDER}` },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 },
   dato: { display: "grid", gap: 2, padding: "8px 10px", borderRadius: theme.RADIUS_SM, background: theme.SURFACE_INSET },
   datoLabel: { color: theme.SLATE, fontWeight: 800, fontSize: theme.FS_XS },

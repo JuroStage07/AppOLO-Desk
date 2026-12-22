@@ -498,6 +498,7 @@ export default function PreventivoPage() {
       <OtSheet open={Boolean(otSel)} ot={otSel} usuarios={data.usuarios} todos={data.todos} acceso={accesoOt} miId={miId} scope={scope}
         finalizar={otFinalizar}
         onClose={() => setOtSel(null)} onChanged={() => { setOtSel(null); cargar(); }}
+        onRefrescar={cargar}
         onAbrirChecklist={abrirChecklist} />
     </Shell>
   );

@@ -29,6 +29,7 @@ import {
   prepararFoto,
 } from "../../../services/mantenimiento/colaOffline";
 import { CamaraInput, FotoMini } from "./Foto";
+import { fmtDuracion, segundosChecklist } from "./tiempos";
 
 /**
  * Checklist de un mantenimiento preventivo. Cada línea se marca OK, No aplica
@@ -50,6 +51,19 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   const [trabajo, setTrabajo] = useState(null); // { itemId, nota, prioridad, foto }
   const [omitir, setOmitir] = useState(null); // motivo
   const [locales, setLocales] = useState({}); // itemId -> entrada de la cola sin enviar
+  const [ahora, setAhora] = useState(() => Date.now());
+
+  // Reloj para la duración en vivo mientras el checklist está en curso.
+  const enCurso = Boolean(open && ej?.iniciada_at && ej?.estado !== "completada" && ej?.estado !== "omitida");
+  useEffect(() => {
+    if (!enCurso) return undefined;
+    const ya = setTimeout(() => setAhora(Date.now()), 0);
+    const t = setInterval(() => setAhora(Date.now()), 15000);
+    return () => {
+      clearTimeout(ya);
+      clearInterval(t);
+    };
+  }, [enCurso]);
 
   // Respuestas en cola de este checklist; al vaciarse (se enviaron) recarga.
   useEffect(() => {
@@ -101,10 +115,10 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   const exigeFoto = ej?.plan?.exige_foto !== false;
 
   /** Guarda la respuesta (y la foto) en la cola para enviarla con internet. */
-  async function guardarSinRed(item, resultado, extra, foto) {
+  async function guardarSinRed(item, resultado, extra, foto, at) {
     await encolar({
       tipo: "responder",
-      payload: { itemId: item.id, resultado, ...extra },
+      payload: { itemId: item.id, resultado, ...extra, at },
       foto,
       etiqueta: `${ej?.titulo || "Checklist"} · ${item.descripcion}`,
       ejecucionId,
@@ -115,13 +129,16 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
 
   async function responder(item, resultado, extra = {}, foto = null) {
     setGuardando(item.id);
+    // Hora real de la respuesta (la de la foto si la hay): con internet lento o
+    // sin él, la base la usa en vez de la hora en que llegó.
+    const at = foto?.at || new Date().toISOString();
     try {
       if (!navigator.onLine) {
-        await guardarSinRed(item, resultado, extra, foto);
+        await guardarSinRed(item, resultado, extra, foto, at);
         return;
       }
       if (foto) await subirFotoEnRuta(foto.ruta, foto.blob);
-      const r = await responderItem({ itemId: item.id, resultado, ...extra, ...(foto ? { fotoPath: foto.ruta } : {}) });
+      const r = await responderItem({ itemId: item.id, resultado, ...extra, at, ...(foto ? { fotoPath: foto.ruta } : {}) });
       if (r?.ot) toast.success(`Se creó la ${r.ot} para "${item.descripcion}".`);
       if (r?.estado === "completada") toast.success("Checklist completado. ¡Listo!");
       setTrabajo(null);
@@ -130,7 +147,7 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
     } catch (e) {
       if (esErrorDeRed(e)) {
         try {
-          await guardarSinRed(item, resultado, extra, foto);
+          await guardarSinRed(item, resultado, extra, foto, at);
         } catch (e2) {
           toast.error(`No se pudo guardar sin conexión: ${e2.message}`);
         }
@@ -197,6 +214,7 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
   const hechas =
     ej?.items?.filter((i) => (locales[i.id]?.payload.resultado || i.resultado) !== "pendiente").length || 0;
   const enCola = Object.keys(locales).length;
+  const segChecklist = segundosChecklist(ej, ahora);
 
   return (
     <Sheet open={open} onClose={onClose} title={ej?.titulo || "Checklist"} maxWidth={720}>
@@ -215,6 +233,11 @@ export default function ChecklistSheet({ open, ejecucionId, scope, puedeLlenar, 
                 {!cerrado && cuando ? ` · ${cuando.texto}` : ""}
                 {exigeFoto ? " · foto en cada línea" : ""}
               </span>
+              {segChecklist != null ? (
+                <span style={styles.duracion} title="Desde la primera línea respondida">
+                  {ej.estado === "completada" ? "Duración" : "En curso"}: {fmtDuracion(segChecklist)}
+                </span>
+              ) : null}
             </div>
             <div style={styles.progreso} aria-label={`${hechas} de ${total} revisadas`}>
               <div style={{ ...styles.barra, width: `${total ? (hechas / total) * 100 : 0}%` }} />
@@ -370,6 +393,7 @@ const styles = {
     fontWeight: 700,
     fontSize: theme.FS_SM,
   },
+  duracion: { color: theme.TEXT, fontWeight: 900, fontSize: theme.FS_SM, marginLeft: "auto" },
   avisoCola: {
     display: "flex",
     alignItems: "center",

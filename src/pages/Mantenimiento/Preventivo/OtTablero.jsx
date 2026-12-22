@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { ClipboardCheck, GripVertical } from "lucide-react";
+import { ClipboardCheck, GripVertical, Pause, Timer } from "lucide-react";
 import { StatusPill, theme } from "../../../components/ui";
 import { ESTADO_OT, fechaCorta } from "../../../services/mantenimiento/preventivoApi";
+import { cronometroEnPausa, fmtDuracion, segundosTrabajados } from "./tiempos";
 
 const COLUMNAS = ["solicitada", "en_proceso", "en_revision", "finalizada"];
 const PRIORIDAD_TONE = { alta: "danger", media: "warn", baja: "neutral" };
@@ -90,6 +91,13 @@ export default function OtTablero({ ots, finalizadas, nombre, puedeMover, puedeF
                     <StatusPill tone={PRIORIDAD_TONE[o.prioridad]} icon={null}>{o.prioridad}</StatusPill>
                     {o.origen === "preventivo" ? (
                       <span style={styles.prev}><ClipboardCheck size={12} /> Preventivo</span>
+                    ) : null}
+                    {o.estado !== "solicitada" && (o.trabajo_desde || o.trabajo_seg_acum > 0) ? (
+                      <span style={styles.prev} title="Tiempo trabajado (sin pausas)">
+                        {cronometroEnPausa(o) ? <Pause size={12} /> : <Timer size={12} />}
+                        {fmtDuracion(segundosTrabajados(o))}
+                        {cronometroEnPausa(o) ? " · pausa" : ""}
+                      </span>
                     ) : null}
                   </div>
                   <div style={styles.meta}>
